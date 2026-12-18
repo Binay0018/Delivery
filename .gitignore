@@ -5,10 +5,14 @@ node_modules/
 .env
 .env.*
 !.env.example
+!.env.production.example
 
 # Build and test output
 dist/
 coverage/
+
+# Server-side backup archives (never commit dumps)
+deploy/backups/
 
 # Logs
 *.log

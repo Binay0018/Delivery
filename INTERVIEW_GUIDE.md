@@ -1,6 +1,6 @@
 # LiveTrack — README & Interview Guide
 
-LiveTrack is a real-time delivery tracking platform built in **5 days × 2 hours/day** as a fresher full-stack portfolio project.
+LiveTrack is a real-time delivery tracking platform built in **6 days × 2 hours/day** (Days 1–5 core build, Day 6 cloud deployment) as a fresher full-stack portfolio project.
 
 **Stack:** React + Vite (customer and driver apps), Node.js + Express, MongoDB, Socket.io, Redis, Docker + Docker Compose, Leaflet/OpenStreetMap, JWT auth, Zod, Jest, GitHub Actions.
 
@@ -13,7 +13,7 @@ This file is both the project README and my interview preparation guide. A new s
 - Scaling and failure scenarios
 - Mermaid diagrams
 
-> **Day 5 status:** All five days are implemented. The API covers auth/RBAC, orders, live GPS, optional Redis, rate limiting, caching, and notifications; the React/Vite customer and driver apps provide Leaflet/OpenStreetMap live maps and browser GPS sharing. Deployment artifacts include multi-stage frontend Dockerfiles, Nginx SPA config, Compose `customer-web`/`driver-web` services, GitHub Actions CI, and a GHCR image-publish workflow. Verification: **API 8 suites / 50 tests**, **frontend 2 files / 9 tests**, both Vite production builds, `docker compose config`, browser end-to-end smoke test, and live two-instance Redis verification (`npm run verify:redis`).
+> **Day 6 status:** All six days are implemented. The API covers auth/RBAC, orders, live GPS, optional Redis, rate limiting, caching, and notifications; the React/Vite customer and driver apps provide Leaflet/OpenStreetMap live maps and browser GPS sharing. Day 5 added multi-stage frontend Dockerfiles, Nginx SPA config, Compose `customer-web`/`driver-web` services, GitHub Actions CI, and the GHCR image-publish workflow. Day 6 adds a production single-VM stack in `deploy/` (GHCR images, authenticated MongoDB/Redis, Caddy automatic HTTPS on three subdomains, security headers, healthchecks, log rotation), a manual-promotion SSH deployment workflow with post-deploy HTTPS smoke checks, VM bootstrap and MongoDB backup scripts, and CI validation of the production config. Verification: **API 8 suites / 50 tests**, **frontend 2 files / 9 tests**, both Vite production builds, browser end-to-end smoke test, live two-instance Redis verification (`npm run verify:redis`), production `docker compose config`, `caddy validate`, shell syntax checks, and a local production-style stack smoke test (auth, healthchecks, routing, headers, CORS, SPA fallback, Socket.IO handshake, admin seed, backup). The real cloud rollout is documented as an operator step because no cloud VM, DNS domain, or GitHub environment credentials are available in this workspace.
 
 ---
 
@@ -2793,3 +2793,341 @@ sequenceDiagram
 - [x] `INTERVIEW_GUIDE.md` Day 5 section: structure, commands, deployment notes, diagrams, concepts, Q&A, trade-offs, failure modes, checklist
 
 **Day 5 complete.** All five days of the LiveTrack build are implemented and documented.
+
+---
+
+## Day 6 — Cloud Deployment: Production Compose, Caddy TLS, GHCR Promotion, SSH Deploy Workflow, Backups
+
+### 1. What was built
+
+Day 6 turns the locally verified project into a deployable cloud release without tying it to one provider. The target model is a single Ubuntu/Debian VM (any provider: AWS EC2, DigitalOcean, Hetzner, Azure VM, etc.) with three DNS names:
+
+- `api.example.com` → API
+- `app.example.com` → customer web app
+- `driver.example.com` → driver web app
+
+What was added:
+
+- **Production Compose stack** (`deploy/docker-compose.prod.yml`):
+  - Pulls immutable GHCR images for API, customer, and driver; `pull_policy: always`.
+  - **Only Caddy publishes host ports** (`80`, `443`, `443/udp`). API, web, MongoDB, and Redis are internal-network-only.
+  - **MongoDB** runs with `--auth` and root credentials from `.env.production`; persistent `mongo_data` volume; authenticated `mongosh` healthcheck.
+  - **Redis** runs with `--requirepass`, AOF persistence (`--appendonly yes`), and a password-authenticated healthcheck using `REDISCLI_AUTH` so the password is not in the healthcheck command.
+  - **API** runs with `NODE_ENV=production`, `MONGO_URI` with credentials, `REDIS_REQUIRED=true`, `COOKIE_SECURE=true`, `TRUST_PROXY=true`, exact HTTPS `CORS_ORIGINS`, and admin seed variables. It waits for Mongo and Redis to be healthy.
+  - **Both web containers** wait for API health, then Caddy waits for all three application containers to be healthy.
+  - `restart: unless-stopped`, Docker JSON log rotation (3 × 10 MB per service), and named volumes for Mongo, Redis, and Caddy data/config.
+- **Caddy reverse proxy** (`deploy/Caddyfile`):
+  - Automatic HTTPS per subdomain using Let's Encrypt/ACME with `ACME_EMAIL`; automatic HTTP → HTTPS redirects and certificate renewal.
+  - WebSocket proxying for Socket.IO through the API site block (Caddy v2 handles upgrades automatically).
+  - Security headers: HSTS (`includeSubDomains`), `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` allowing geolocation for the apps, and `-Server`.
+  - Access logging to stdout (captured by Docker's rotated json-file log).
+- **Environment template** (`deploy/.env.production.example`) documenting image owner/tag, domains, ACME email, Mongo/Redis passwords, JWT secret, admin seed variables, and optional API tuning. The real `deploy/.env.production` is gitignored and stays on the server.
+- **VM bootstrap script** (`deploy/vm-setup.sh`): installs Docker Engine, CLI, containerd, Buildx, and Compose plugin from Docker's official apt repository for Ubuntu/Debian; enables Docker; adds the deploy user to the `docker` group; creates the deploy directory mode 700; enables UFW allowing OpenSSH and ports 80/443 TCP/UDP.
+- **Server-side deploy script** (`deploy/deploy.sh`):
+  - Validates `<image-tag>` and argument shape; reads `.env.production` safely without sourcing it.
+  - Optionally reads the GHCR token from **stdin** (`--read-ghcr-token`), logs in using an isolated temporary `DOCKER_CONFIG` directory that is removed by an `EXIT` trap, and pulls the requested tag without persisting credentials on the server.
+  - Runs `docker compose config --quiet`, `pull`, and `up -d --remove-orphans --wait --wait-timeout 180`.
+  - Retries HTTPS smoke checks for API health, both web `/healthz` endpoints, API JSON checks (`status=ok`, `db=connected`, `redis=ready`), SPA deep-link fallback on both apps, and CORS preflight from the customer origin.
+- **Manual-promotion deployment workflow** (`.github/workflows/deploy.yml`):
+  - `workflow_dispatch` inputs: `environment` (`staging` or `production`) and immutable `image_tag`.
+  - Uses a GitHub Environment per target, so secrets and protection rules (required reviewers, allowed branches/tags) are environment-scoped.
+  - Writes the SSH key and **verified** `known_hosts` from secrets, uses `BatchMode=yes`/`IdentitiesOnly=yes`/`StrictHostKeyChecking=yes`, validates `DEPLOY_PATH` and image tag, copies only Compose/Caddyfile/deploy script/backup script, and never copies `.env.production`.
+  - Streams the GHCR pull token over stdin to `deploy.sh`; removes the SSH key in an `always()` cleanup step.
+- **MongoDB backup script** (`deploy/backup.sh`): compressed `mongodump` archive over stdout, using credentials already present in the Mongo container environment (no host command-line secrets), non-empty archive validation, atomic rename, mode 600, and retention pruning.
+- **Operator runbook** (`deploy/README.md`): prerequisites, DNS/firewall, VM bootstrap, server env file, GitHub variables/environments/secrets, publish/deploy steps, admin seeding, backups, and hardening notes.
+- **Pipeline updates**:
+  - CI (`.github/workflows/ci.yml`) validates the production Compose file with the example env, validates the Caddyfile in a `caddy:2-alpine` container, and syntax-checks all deployment shell scripts.
+  - CD (`.github/workflows/cd.yml`) normalizes the repository owner to lowercase before pushing GHCR image names (Docker image repositories must be lowercase).
+- **Documentation**: this Day 6 section plus `deploy/README.md`.
+
+### 2. Production architecture
+
+```mermaid
+flowchart LR
+  subgraph Users["Browsers"]
+    C["Customer app<br/>app.example.com"]
+    D["Driver app<br/>driver.example.com"]
+  end
+
+  subgraph Edge["Public edge (ports 80/443 only)"]
+    CADDY["Caddy<br/>automatic TLS + WebSocket proxy<br/>security headers"]
+  end
+
+  subgraph Internal["Private Compose network"]
+    API["API container<br/>Node.js/Express + Socket.IO"]
+    CW["customer-web<br/>Nginx SPA"]
+    DW["driver-web<br/>Nginx SPA"]
+    MONGO[("MongoDB 8<br/>auth + volume")]
+    REDIS[("Redis 7.4<br/>password + AOF")]
+  end
+
+  GHCR["GHCR<br/>livetrack-api<br/>livetrack-customer<br/>livetrack-driver"]
+  GHA["GitHub Actions<br/>Publish images → Deploy workflow"]
+  VM["Ubuntu VM<br/>Docker Compose + .env.production"]
+
+  C -->|HTTPS| CADDY
+  D -->|HTTPS| CADDY
+  CADDY -->|api.example.com| API
+  CADDY -->|app.example.com| CW
+  CADDY -->|driver.example.com| DW
+  API --> MONGO
+  API --> REDIS
+  GHCR -.->|docker compose pull| VM
+  GHA -->|SSH deploy.sh| VM
+```
+
+Key boundary: the browser only ever talks to Caddy. The API is not on a public port; its URL is reachable solely through `api.example.com`, and the web containers are reachable solely through their subdomains.
+
+### 3. Release flow
+
+```mermaid
+sequenceDiagram
+  participant Dev as Developer
+  participant CI as CI workflow
+  participant CD as Publish workflow
+  participant GHCR as GHCR
+  participant Deploy as Deploy workflow
+  participant VM as Cloud VM
+  participant User as Browser
+
+  Dev->>CI: push / PR
+  CI->>CI: API tests + verify:redis + frontend + Docker builds
+  CI->>CI: validate prod compose / Caddyfile / scripts
+  Dev->>CD: push tag v1.0.0 (or manual dispatch)
+  CD->>GHCR: push livetrack-{api,customer,driver}:v1.0.0 + sha-...
+  Dev->>Deploy: workflow_dispatch(environment, image_tag=v1.0.0)
+  Deploy->>VM: copy compose/Caddyfile/deploy.sh/backup.sh over SSH
+  Deploy->>VM: stdin GHCR token → deploy.sh
+  VM->>GHCR: docker login + pull exact tag
+  VM->>VM: docker compose up -d --wait
+  VM->>VM: HTTPS smoke checks (API/db/redis, web health, SPA, CORS)
+  Deploy-->>Dev: success or failure
+  User->>VM: HTTPS via Caddy → apps/API
+```
+
+Two release gates matter:
+
+1. **CI** proves the code, Redis multi-instance behavior, frontend builds, and container builds are sound.
+2. **Manual promotion** chooses an immutable image tag and target environment, runs the server rollout, and verifies the live HTTPS endpoints before reporting success.
+
+### 4. Files added/changed in Day 6
+
+```text
+Delivery/
+├── .github/
+│   └── workflows/
+│       ├── ci.yml                 # + production config/Caddy/script validation
+│       ├── cd.yml                 # + lowercase GHCR owner handling
+│       └── deploy.yml             # NEW manual SSH promotion + smoke checks
+├── deploy/
+│   ├── README.md                  # operator runbook
+│   ├── .env.production.example    # server env template (real file gitignored)
+│   ├── Caddyfile                  # three subdomains + TLS + headers + proxy
+│   ├── docker-compose.prod.yml    # GHCR images + private Mongo/Redis + Caddy
+│   ├── deploy.sh                  # pull/up/wait/smoke + stdin GHCR token
+│   ├── vm-setup.sh                # Ubuntu/Debian Docker + UFW bootstrap
+│   └── backup.sh                  # compressed mongodump + retention
+├── .gitignore                     # allows .env.production.example; ignores backup archives
+└── INTERVIEW_GUIDE.md             # this Day 6 section
+```
+
+### 5. How to validate locally (no cloud account needed)
+
+```bash
+# Production Compose syntax and interpolation using safe example values
+docker compose --env-file deploy/.env.production.example \
+  -f deploy/docker-compose.prod.yml config --quiet
+
+# Caddyfile syntax/provisioning check (no DNS or cert issuance at validate time)
+docker run --rm \
+  -e API_DOMAIN=api.example.com \
+  -e CUSTOMER_DOMAIN=app.example.com \
+  -e DRIVER_DOMAIN=driver.example.com \
+  -e ACME_EMAIL=ops@example.com \
+  -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+  caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+# Shell script syntax
+bash -n deploy/deploy.sh deploy/vm-setup.sh deploy/backup.sh
+```
+
+### 6. How to deploy to a cloud VM (summary)
+
+The complete copy/paste runbook is in `deploy/README.md`. The high-level sequence:
+
+1. **DNS + firewall**: create `api.`, `app.`, and `driver.` A/AAAA records pointing to the VM; allow inbound 22/tcp, 80/tcp, 443/tcp, 443/udp in both the cloud security group and host firewall.
+2. **Bootstrap VM** (once): copy `deploy/vm-setup.sh` to the VM and run it with `sudo`; log out/in for Docker group membership.
+3. **Create server `.env.production`** (once): copy the template to `/opt/livetrack/.env.production`, `chmod 600`, generate hex secrets with `openssl rand -hex`, set domains, lowercase `GHCR_OWNER`, and admin credentials.
+4. **GitHub repository variables** (before publishing images): `VITE_API_URL`, `VITE_CUSTOMER_APP_URL`, `VITE_DRIVER_APP_URL` pointing at the public HTTPS URLs.
+5. **GitHub Environments**: create `staging` and/or `production`; add environment secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PATH`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, optional `GHCR_PULL_TOKEN` (PAT with `read:packages`) and `GHCR_USERNAME`; add required reviewers on production.
+6. **Publish images**: push a `vX.Y.Z` tag or run the Publish workflow on `main`.
+7. **Promote**: run the Deploy workflow with the target environment and exact tag (for example `v1.0.0`). It copies files, pulls, restarts, and runs HTTPS smoke checks.
+8. **Seed admin** once on the server: `docker compose ... exec api npm run seed:admin`.
+9. **Backups**: schedule `deploy/backup.sh` from cron and enable VM/volume snapshots or offsite sync.
+
+### 7. Concepts explained simply, then in depth
+
+#### 7.1 Reverse proxy and automatic HTTPS
+
+**Simply:** Caddy sits at the front door. Browsers connect to Caddy over HTTPS; Caddy forwards requests to the right internal container. Caddy obtains and renews TLS certificates automatically.
+
+**In depth:** Caddy v2 treats each configured site address as a TLS-enabled virtual host. For public DNS names, Caddy's ACME client requests certificates from Let's Encrypt (using the configured account email), completes domain validation over HTTP/TLS, stores certificates and account keys in `/data` (the `caddy_data` volume), renews before expiry, and automatically redirects plain HTTP to HTTPS. WebSocket upgrades are proxied transparently, so Socket.IO's `/socket.io/` polling and WebSocket transports work through the same `api:4000` upstream. Because Caddy is the only published service, the API sees traffic only through a trusted proxy; that is why the API sets `TRUST_PROXY=true` so Express derives the client IP from `X-Forwarded-For` for rate limiting.
+
+#### 7.2 Compose networking and service discovery
+
+**Simply:** Containers on the same Compose network talk by service name (`api`, `mongo`, `redis`, `customer-web`). The outside world only sees Caddy's published ports.
+
+**In depth:** Compose creates a user-defined bridge network with embedded DNS. `reverse_proxy api:4000` resolves `api` to its container IP; `MONGO_URI` uses `mongo:27017`; Redis uses `redis:6379`. The production file deliberately omits `ports:` on `api`, `customer-web`, `driver-web`, `mongo`, and `redis`. That reduces attack surface and avoids host-port conflicts. Persistence lives in named volumes, not container layers: `mongo_data` (`/data/db`), `redis_data` (`/data` with AOF), and `caddy_data`/`caddy_config` (certificates and runtime config). `depends_on` with `condition: service_healthy` creates startup order: Mongo/Redis healthy → API healthy → web containers healthy → Caddy starts.
+
+#### 7.3 Production Compose vs local Compose
+
+The local `docker-compose.yml` builds images from the repository and defaults Redis to optional/in-memory fallbacks, uses dev defaults, and publishes API ports for local workflows. The production file differs intentionally:
+
+- Uses immutable **GHCR image references** instead of building on the server (no Node/npm toolchain or source tree needed on the VM; builds are cached and reproducible in CI).
+- Publishes **only Caddy**, not API/DB/Redis.
+- Turns on **Mongo auth, Redis password, `REDIS_REQUIRED=true`, `COOKIE_SECURE=true`, `TRUST_PROXY=true`**, real HTTPS CORS origins, and admin seed config.
+- Adds `pull_policy: always`, log rotation, restart policies, and explicit healthchecks.
+- Uses required-variable interpolation (`${VAR:?message}`) so a missing secret fails immediately with a clear error instead of starting with an insecure default.
+
+#### 7.4 Immutable tags and manual promotion
+
+**Simply:** CI publishes versioned images; a human or release process picks one image tag and sends it to staging or production.
+
+**In depth:** Docker image tags such as `latest` are mutable. The publish workflow also produces `vX.Y.Z` (on tag push) and `sha-<short>` tags. `deploy.yml` requires an explicit tag and passes it to Compose as `IMAGE_TAG`, so the same artifact that passed staging can be promoted to production unchanged. `latest` is convenient for a first look, but release promotion and rollback should use tags or digests. Manual `workflow_dispatch` with GitHub Environments adds a release gate and permission boundary; production can require reviewer approval and restrict which branches/tags may deploy. Auto-deploy on every push is faster but risks shipping unverified main commits; manual promotion is a deliberate trade-off for this project's risk profile.
+
+#### 7.5 Secret management and delivery
+
+Secrets exist in two places only:
+
+1. **Runtime secrets on the server** in `/opt/livetrack/.env.production` (mode 600): Mongo/Redis passwords, JWT signing secret, admin seed credentials. The file is never copied by CI, never baked into images, and never committed (`.gitignore` ignores `.env.*` but explicitly allows `.env.production.example`). It is embedded into container environments by Compose.
+2. **Deployment credentials in GitHub Environment secrets**: SSH private key, verified host key, host/user/path, and optional GHCR PAT.
+
+Additional safeguards:
+
+- `DEPLOY_KNOWN_HOSTS` is checked with `StrictHostKeyChecking=yes`, preventing silent MITM on deploy.
+- SSH runs with `BatchMode=yes` and `IdentitiesOnly=yes`, so a missing/bad key fails fast instead of prompting.
+- `DEPLOY_PATH` and `IMAGE_TAG` are regex-validated before being used in remote commands.
+- The GHCR token is sent over SSH **stdin** and read by `deploy.sh` into a variable; it is never placed in remote command arguments. Login writes to a temporary `DOCKER_CONFIG` directory that an `EXIT` trap deletes, so credentials neither persist on the server nor disturb any existing Docker login.
+- The backup script reads Mongo credentials from the Mongo container's own environment, not from host command-line arguments.
+- `MONGO_ROOT_PASSWORD` and `REDIS_PASSWORD` are generated as hex/URL-safe strings because they are interpolated into connection URIs; reserved URI characters in passwords (`@`, `:`, `/`, `%`, `#`) would otherwise break parsing.
+- Public frontend `VITE_*` values are not secrets; they are build-time configuration baked into static bundles.
+
+Trade-off: the admin seed password remains in the server env file so `seed:admin` can be re-run. The file is owner-only on the VM; production hardening could replace seed env vars with an interactive one-time bootstrap secret and rotate the admin password after seeding.
+
+#### 7.6 Healthchecks, ordering, and smoke checks
+
+**Simply:** Docker healthchecks say "is this container actually ready?" The deploy script waits for the stack and then checks the public URLs like a user would.
+
+**In depth:** Three layers of verification exist:
+
+1. **Container healthchecks**: Mongo (`mongosh` authenticated ping), Redis (`redis-cli ping` with `REDISCLI_AUTH`), API (Node `fetch` to `/api/v1/health` returning 200), and Nginx `/healthz` for both web apps. Compose `depends_on: condition: service_healthy` and `up --wait` use these before reporting the stack ready.
+2. **Application health semantics**: `/api/v1/health` returns 503 unless MongoDB is connected and includes `db` and `redis` status. In production `REDIS_REQUIRED=true` makes Redis part of startup correctness; the deploy script explicitly asserts `status=ok`, `db=connected`, and `redis=ready` rather than trusting only HTTP 200.
+3. **External smoke checks**: Caddy termination, Let's Encrypt certificate readiness (with retry loop), API health JSON, both web `/healthz`, deep SPA routes returning the app shell, and a browser-like CORS preflight from the customer origin. This catches the class of failures that container-local healthchecks cannot see: DNS/TLS issues, proxy routing mistakes, wrong upstream ports, SPA fallback regressions, and CORS misconfiguration.
+
+#### 7.7 Cookies, CORS, and subdomains in production
+
+The browser apps live at `app.example.com` and `driver.example.com`; the API is `api.example.com`. They share the registrable site `example.com`, so `SameSite=Lax` cookies set by the API are sent on same-site credentialed `fetch` requests from either app. The refresh cookie is host-only for `api.example.com` (not shared across sibling subdomains) and marked `Secure`, `HttpOnly`, path-scoped; access tokens stay in frontend memory. `CORS_ORIGINS` contains exactly the two public HTTPS app origins, and Caddy does not terminate CORS itself—Express's strict allowlist middleware handles preflight and credentials. Rate limiting relies on real client IPs, so `TRUST_PROXY=true` is paired with the fact that only Caddy can reach the API.
+
+If apps and API were on different registrable sites (for example a Vercel app and an API on another domain), same-site would no longer hold and the cookie policy/CORS/CSRF design would need revisiting (`SameSite=None; Secure` plus explicit CSRF protection).
+
+#### 7.8 Backups, restore testing, and state
+
+**Simply:** A backup is only useful if you can restore it. `backup.sh` produces a timestamped compressed archive of MongoDB, verifies it is non-empty, and keeps a configurable retention window.
+
+**In depth:** `mongodump --archive --gzip` streams a consistent logical dump to stdout, which the host redirects to a temporary `.partial` file; only after a successful exit and non-empty check is it atomically renamed to `mongodump-<UTC>.archive.gz` and chmodded 600. Credentials come from the Mongo container environment. Redis uses AOF on the `redis_data` volume, and Caddy certificates live on `caddy_data`; provider disk/volume snapshots or offsite copy cover these and protect against VM loss, while `backup.sh` archives should be synced off the VM (object storage, restic, etc.). For real production with stricter RPO/RTO, use managed MongoDB Atlas/Redis with automated PITR and backups, and test restore procedures regularly. No schema migrations need special handling yet, but future migrations should use expand-and-contract compatibility so rollback to the previous image tag stays safe.
+
+#### 7.9 Firewall and host hardening layers
+
+There are two independent firewall layers: the cloud provider's security group/network firewall, and the guest OS UFW rules installed by `vm-setup.sh`. Both should allow only SSH (restrict source IPs where possible; GitHub-hosted runners use dynamic IPs unless using a self-hosted runner/VPN) and HTTP/HTTPS. Docker bypasses UFW for published ports by design, which is acceptable here because only Caddy publishes ports and is intended to be public. The deploy user is in the `docker` group, which is effectively root-equivalent on the host; use a dedicated key, disable password SSH login, and rotate keys. CI actions should eventually be pinned by commit SHA for supply-chain hardening.
+
+### 8. Interview questions and sample answers (Day 6)
+
+#### Q1. Walk me through what happens from pushing a version tag to a user opening the app.
+
+**Sample answer:** "Pushing `v1.0.0` triggers the Publish workflow, which builds API, customer, and driver images and pushes them to GHCR with immutable tags. I then run the Deploy workflow with environment `production` and image tag `v1.0.0`. It uses environment-scoped SSH secrets to connect to the VM, copies only the Compose file, Caddyfile, deploy script, and backup script, and pipes a GHCR read token over stdin. The deploy script validates config, logs in to GHCR, pulls the exact images, runs `docker compose up -d --wait --wait-timeout 180`, and then runs HTTPS smoke checks against the API and both web apps. Caddy serves TLS on 443 and reverse-proxies subdomains to internal containers; API talks to authenticated MongoDB and Redis on the private Compose network."
+
+#### Q2. Why three subdomains and Caddy instead of one domain with path routing?
+
+**Sample answer:** "Three subdomains map cleanly to the two separate SPAs plus the API, give each app its own origin for cookies and CORS, and let Caddy issue ordinary certificates with minimal config. The refresh cookie is host-only on the API subdomain, and the sibling app subdomains are same-site, so `SameSite=Lax` works. Path routing under one domain could also work and would avoid cross-origin requests entirely, but would require the web servers/proxy to route `/api`, `/socket.io`, and each SPA's assets carefully, and the SPA builds would need relative URLs. The subdomain approach is simpler to reason about and matches the Day 5 frontend build-time URL configuration."
+
+#### Q3. Why manual promotion instead of deploying automatically on every push?
+
+**Sample answer:** "Tests and image builds are automated, but releasing to a cloud VM is a privileged, stateful operation. A manual `workflow_dispatch` with an explicit tag lets staging soak first, supports GitHub Environment required reviewers, and makes rollback a matter of re-running with the previous tag. It also avoids accidental production deploys from ordinary main pushes. The cost is a manual step; for higher release frequency I'd add a staging deploy on main plus a gated production promotion after smoke tests pass."
+
+#### Q4. How are secrets kept out of the repository, images, and logs?
+
+**Sample answer:** "The server `.env.production` is created on the VM, chmod 600, gitignored, and never copied by CI. GitHub Environment secrets hold SSH and GHCR credentials. The GHCR token is passed on stdin, read into a variable by `deploy.sh`, never appears in remote command arguments, and is written only to an isolated temporary Docker config directory that a trap deletes on exit. SSH validates host keys and validates the deploy path and tag before interpolation. Images only receive public build-time `VITE_*` values. The backup script uses the Mongo container's environment rather than host CLI arguments. Remaining caveat: the admin seed password is in the server env file; in a stricter setup I'd use an interactive one-time bootstrap and rotate it."
+
+#### Q5. How does the pipeline avoid reporting a broken deployment as successful?
+
+**Sample answer:** "`deploy.sh` fails on any error and first waits for Compose healthchecks with `up --wait`. Then it polls the real public HTTPS endpoints because healthchecks inside containers cannot catch TLS/DNS/proxy/CORS faults. It asserts the API health JSON says `status=ok`, `db=connected`, and `redis=ready`, checks both apps' `/healthz`, checks deep SPA routes serve the app shell, and runs a CORS preflight from the customer origin. If any check fails, the workflow fails and the operator can roll back by redeploying the previous tag."
+
+#### Q6. What happens if MongoDB or Redis is down at startup or during runtime?
+
+**Sample answer:** "At startup, Compose waits for Mongo and Redis healthchecks; API won't start until both are healthy, and `REDIS_REQUIRED=true` makes missing Redis a startup failure rather than silently degrading. Caddy waits for API health. At runtime, `restart: unless-stopped` restarts crashed containers, and the API's `/api/v1/health` returns 503 when MongoDB is disconnected and shows Redis status. API and Redis use persistent volumes. For an extended outage, Docker logs and health status show the failing dependency; recovery is automatic if the dependency comes back, otherwise I'd restore from backup/snapshot. Single-VM bundled data services are a single point of failure; production HA would move them to managed services and run multiple API replicas."
+
+#### Q7. How do CORS, cookies, and `TRUST_PROXY` fit together behind Caddy?
+
+**Sample answer:** "The apps make credentialed API calls from `https://app.example.com` and `https://driver.example.com` to `https://api.example.com`; Express's CORS allowlist contains exactly those origins with credentials enabled. The refresh cookie is host-only on the API host, `Secure`, `HttpOnly`, and `SameSite=Lax`; because the sites share a registrable domain, Lax still applies on same-site fetches. Caddy terminates TLS and forwards to `api:4000`, so Express must trust the proxy to read the client IP from `X-Forwarded-For`; without `TRUST_PROXY=true` the rate limiter would treat every client as Caddy's container IP. Since only Caddy can reach the API port, trusting the proxy is safe here."
+
+#### Q8. How would you roll back, and what are the database implications?
+
+**Sample answer:** "Re-run the Deploy workflow with the previous immutable image tag. Images are pulled by tag and containers recreated; volumes and Caddy certificates remain. There are currently no destructive schema migrations, so rollback is mostly image rollback. With future migrations I'd use backward-compatible expand/contract changes, take a backup before migrations, and separate deploy from migration steps so an old image can still run against the newer schema during rollback. On one VM, rollback has a brief restart interruption; blue-green or rolling replicas would reduce that."
+
+#### Q9. Why did you use `deploy.sh` + SSH instead of a cloud provider's container service or Kubernetes?
+
+**Sample answer:** "The goal was a provider-agnostic, interview-friendly deployment that works on any small Ubuntu VM without vendor lock-in or a control-plane bill. Compose + Caddy + GHCR is enough for a portfolio project and demonstrates TLS, secrets, healthchecks, smoke tests, backups, and release promotion. The trade-off is single-host operations and manual VM management. At larger scale I'd move to managed MongoDB/Redis, container orchestration or a PaaS, external load balancer/CDN, blue-green deploys, centralized logging/metrics, and infrastructure as code."
+
+#### Q10. What was the subtle bug/requirement in this deployment setup that is easy to miss?
+
+**Sample answer:** "A few: Mongo passwords must be URL-safe because they are interpolated into `MONGO_URI`; GHCR image owner names must be lowercase even if the GitHub owner displays uppercase, so the publish workflow normalizes it; frontend `VITE_*` values are baked at build time, so repository variables must be set before publishing images; and `docker compose up --wait` only proves container health, so external HTTPS/CORS/SPA checks are still required. Also, Docker's published ports bypass UFW, which is why only Caddy publishes ports."
+
+### 9. Trade-offs and "why I chose X over Y" (Day 6)
+
+| Decision | Chose | Alternative | Why | What I give up |
+|---|---|---|---|---|
+| Edge proxy/TLS | Caddy with automatic ACME | Nginx + Certbot/custom config | Minimal config, automatic issuance/renewal, WebSocket proxying built in | Less granular ops control than hand-tuned Nginx; Caddy config familiarity |
+| Target shape | Single VM with Docker Compose | Kubernetes / managed container service | Provider-agnostic, low cost, demonstrates ops fundamentals | Single point of failure; manual host maintenance; no built-in zero-downtime rollout |
+| Stateful services | Bundled authenticated Mongo/Redis with volumes | Managed Atlas / Redis Cloud from day one | Full self-contained stack; no external accounts/credentials | Backup/HA/PITR are operator responsibilities; scaling limited to one host |
+| Image delivery | GHCR immutable images + pull on server | Build images on the VM during deploy | Reproducible artifacts built by CI; no build toolchain on server; fast/clean rollouts | Requires registry auth and credential management on server |
+| Promotion | Manual `workflow_dispatch` by tag + GitHub Environments | Auto-deploy on push/tag | Release control, required reviewer gate, trivial rollback by tag | Extra manual step; slower release cadence |
+| Secret transport | Server-owned `.env.production` + env-scoped GHCR/SSH secrets | Store full `.env.production` in GitHub secrets | Runtime secrets stay on host; GitHub only holds deploy creds | Server file must be provisioned/backed up securely; admin seed secret retained on disk |
+| GHCR token handling | stdin + temporary `DOCKER_CONFIG` directory removed by trap | Environment variable/arg or persistent `docker login` | Not visible in remote process args; credentials do not persist or overwrite existing logins | Slightly more scripting complexity |
+| Health verification | Docker healthchecks + external HTTPS smoke tests | Compose `up --wait` only | Catches TLS, proxy, DNS, SPA, and CORS failures | Deploy takes longer; smoke checks are shallow (no full E2E flow) |
+| Backup approach | `mongodump` script + volume snapshots | Only provider volume snapshots | Logical, portable DB dump; easy to copy off-host; retention control | No built-in PITR; Redis/Caddy rely on volume snapshots; restore manual |
+| Domains | Three subdomains | One domain with path routing | Simple per-app origins; host-only API cookie; straightforward Caddy blocks | Two extra DNS names/certs; cross-origin CORS needed |
+
+### 10. Scaling and failure scenarios (Day 6)
+
+- **DNS not pointing to VM / firewall blocks 80 or 443:** Caddy cannot complete ACME; deploy smoke checks retry and fail. Fix DNS A/AAAA records and cloud firewall (including 443/udp if HTTP/3 desired). Use Let's Encrypt staging CA in Caddyfile if testing frequently to avoid rate limits.
+- **GHCR pull fails:** Check `GHCR_OWNER` is lowercase and matches the package owner, `IMAGE_TAG` exists, and `GHCR_PULL_TOKEN` has `read:packages` (or packages are public). `deploy.sh` fails before touching running containers; existing stack stays up.
+- **Missing/invalid `.env.production`:** Compose required variables fail fast (`:?`) or `deploy.sh` reports the missing file/domain. On first boot Mongo init credentials only apply to a fresh volume; changing credentials later requires rotating the Mongo user too.
+- **Mongo unavailable:** API health returns 503, deploy `--wait` fails, Caddy serves errors only for API requests. Mongo healthcheck/restart and volume state diagnose; restore archive with `mongorestore` if corrupt.
+- **Redis unavailable:** With `REDIS_REQUIRED=true`, API startup fails or health degrades depending on failure timing; Socket.IO adapter/rate limits/cache need Redis. Fix Redis auth/health; `redis_data` AOF replays on restart.
+- **Certificate renewal failure:** Caddy logs the ACME error; port 80/443 or DNS challenge issue is usually the cause. `caddy_data` volume must persist the account/certs; check disk space.
+- **Server disk fills:** Logs are rotated (3 × 10 MB/service), but Mongo/Redis data, Caddy data, Docker images, and backups grow. Prune old images and ship backups offsite; monitor disk and DB growth.
+- **Partial rollout failure:** `up -d` may have recreated some services before smoke checks fail. Roll back by deploying the previous tag; keep backups before risky changes. Single-VM compose is not atomic/zero-downtime.
+- **SSH/known-hosts failure:** Rotated host key or wrong `DEPLOY_KNOWN_HOSTS` causes host verification failure by design. Recompute verified host keys and update secrets; rotate dedicated deploy keys regularly.
+- **Secrets exposure:** If `.env.production` or the deploy key leaks, rotate JWT secret (invalidates sessions), Mongo/Redis passwords, admin password, SSH keys, and GHCR PAT. Prefer environment-scoped fine-grained secrets and least privilege.
+- **Lost VM:** Named volumes are lost with the host unless snapshotted; recreate via `vm-setup.sh`, restore `.env.production`, restore Mongo dump, restore/snapshot Redis, DNS still points to new IP after update, and Caddy obtains new certificates.
+- **Configuration drift / wrong frontend API URL:** Images bake `VITE_API_URL` at build time; if repository variables change, images must be republished. Production build with `localhost` fallbacks would make the browser call the user's own machine. CORS origins must include the exact app origins.
+- **Public OSM tiles / third-party dependencies:** Web containers still depend on browser access to Leaflet/OSM tiles; enterprise deployment should consider a commercial/self-hosted tile provider.
+- **Multi-instance future scaling:** Replace bundled Mongo/Redis with managed HA services, run multiple API replicas joined by the Socket.IO Redis adapter, let a load balancer/CDN terminate TLS or route to Caddy, use shared session/cache semantics, and make deploys rolling/blue-green with health-gated traffic shifts.
+- **Supply-chain hardening:** Workflows currently use version tags for actions; pin actions by SHA, generate SBOMs, scan images (Trivy/Grype), sign images (cosign), and protect `main`/environment secrets with branch and reviewer policies.
+
+### 11. Day 6 checklist
+
+- [x] Production Compose file with GHCR images, authenticated MongoDB + Redis, volumes, healthchecks, log rotation, restart policies, only Caddy published
+- [x] Caddyfile with three TLS subdomains, automatic HTTPS/ACME email, WebSocket proxying, security headers, stdout access logs
+- [x] `.env.production.example` and gitignore rules keeping the real env file private; CI validates example config
+- [x] VM bootstrap script for Ubuntu/Debian (Docker official repo + Compose plugin + UFW + deploy directory/user)
+- [x] Server deploy script: tag/option/domain validation, safe env parsing, stdin GHCR login with temporary `DOCKER_CONFIG` cleanup, pull, `up --wait`, retrying HTTPS smoke checks (API/db/redis, web health, SPA deep links, CORS)
+- [x] Manual-promotion GitHub Actions deploy workflow with environment-scoped SSH secrets, verified known_hosts, validated paths/tags, stdin GHCR token, SSH key cleanup
+- [x] MongoDB backup script with archive validation, atomic rename, mode 600, retention pruning; tested against the local production-style stack
+- [x] CD workflow normalizes GHCR owner to lowercase for valid image references
+- [x] CI validates production Compose config, Caddyfile, and deployment shell syntax
+- [x] Operator runbook (`deploy/README.md`) and complete Day 6 documentation
+- [x] Local verification: `docker compose config --quiet`, `caddy validate`, `bash -n` all scripts, production-style stack smoke test (all healthchecks, API `status=ok/db=connected/redis=ready`, security headers, CORS preflight, SPA fallback, Socket.IO handshake, `seed:admin`, backup archive), temp test resources removed
+- [ ] Actual cloud rollout on a real VM with real DNS, Let's Encrypt issuance, GHCR hosted images, and GitHub Environment secrets — requires operator-provided infrastructure/credentials and is documented step-by-step in `deploy/README.md`
+
+**Day 6 deployment artifacts are complete and locally verified.** The live cloud rollout is the remaining operator step because this workspace has no cloud target, domain, or deployment credentials.

@@ -1,0 +1,46 @@
+{
+	email {$ACME_EMAIL}
+	# For a dry run against Let's Encrypt staging, uncomment:
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(self), camera=(), microphone=()"
+		-Server
+	}
+}
+
+{$API_DOMAIN} {
+	encode zstd gzip
+	import security_headers
+	reverse_proxy api:4000
+	log {
+		output stdout
+		format console
+	}
+}
+
+{$CUSTOMER_DOMAIN} {
+	encode zstd gzip
+	import security_headers
+	reverse_proxy customer-web:80
+	log {
+		output stdout
+		format console
+	}
+}
+
+{$DRIVER_DOMAIN} {
+	encode zstd gzip
+	import security_headers
+	reverse_proxy driver-web:80
+	log {
+		output stdout
+		format console
+	}
+}

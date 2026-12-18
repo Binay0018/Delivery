@@ -1,0 +1,177 @@
+name: livetrack-prod
+
+# Production-oriented single-VM stack.
+# Only Caddy publishes ports (80/443); API, web, MongoDB, and Redis stay on the
+# internal Compose network. Images are pulled from GHCR and configured through
+# deploy/.env.production (never commit that file).
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD}
+    # --auth requires the root credentials created on first boot.
+    command: ["mongod", "--bind_ip_all", "--auth"]
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'mongosh --quiet --username "$$MONGO_INITDB_ROOT_USERNAME" --password "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.adminCommand({ ping: 1 }).ok" | grep -q 1'
+      interval: 15s
+      timeout: 8s
+      retries: 10
+      start_period: 25s
+    logging: *default-logging
+    networks:
+      - internal
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
+      # redis-cli reads REDISCLI_AUTH, keeping the password out of healthcheck args.
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    logging: *default-logging
+    networks:
+      - internal
+
+  api:
+    image: ghcr.io/${GHCR_OWNER:?set GHCR_OWNER}/livetrack-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    pull_policy: always
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      # MONGO_ROOT_PASSWORD must be URL-safe (for example hex from openssl rand -hex).
+      MONGO_URI: mongodb://${MONGO_ROOT_USERNAME}:${MONGO_ROOT_PASSWORD}@mongo:27017/livetrack?authSource=admin
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
+      JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
+      JWT_ISSUER: ${JWT_ISSUER:-livetrack-api}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-livetrack-clients}
+      REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-7}
+      BCRYPT_ROUNDS: ${BCRYPT_ROUNDS:-12}
+      LOCATION_RETENTION_DAYS: ${LOCATION_RETENTION_DAYS:-7}
+      NOTIFICATION_RETENTION_DAYS: ${NOTIFICATION_RETENTION_DAYS:-30}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379
+      REDIS_REQUIRED: "true"
+      REDIS_CONNECT_TIMEOUT_MS: ${REDIS_CONNECT_TIMEOUT_MS:-5000}
+      AUTH_RATE_LIMIT_WINDOW_SECONDS: ${AUTH_RATE_LIMIT_WINDOW_SECONDS:-60}
+      AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-20}
+      LOCATION_RATE_LIMIT_WINDOW_SECONDS: ${LOCATION_RATE_LIMIT_WINDOW_SECONDS:-60}
+      LOCATION_RATE_LIMIT_MAX: ${LOCATION_RATE_LIMIT_MAX:-120}
+      ORDER_CACHE_TTL_SECONDS: ${ORDER_CACHE_TTL_SECONDS:-30}
+      LOCATION_CACHE_TTL_SECONDS: ${LOCATION_CACHE_TTL_SECONDS:-5}
+      TRUST_PROXY: "true"
+      CORS_ORIGINS: https://${CUSTOMER_DOMAIN:?set CUSTOMER_DOMAIN},https://${DRIVER_DOMAIN:?set DRIVER_DOMAIN}
+      COOKIE_SECURE: "true"
+      COOKIE_SAME_SITE: lax
+      ADMIN_NAME: ${ADMIN_NAME:-LiveTrack Admin}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?set ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4000/api/v1/health').then((res) => process.exit(res.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - internal
+
+  customer-web:
+    image: ghcr.io/${GHCR_OWNER:?set GHCR_OWNER}/livetrack-customer:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    pull_policy: always
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    depends_on:
+      api:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - internal
+
+  driver-web:
+    image: ghcr.io/${GHCR_OWNER:?set GHCR_OWNER}/livetrack-driver:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    pull_policy: always
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    depends_on:
+      api:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - internal
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN}
+      CUSTOMER_DOMAIN: ${CUSTOMER_DOMAIN:?set CUSTOMER_DOMAIN}
+      DRIVER_DOMAIN: ${DRIVER_DOMAIN:?set DRIVER_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+      customer-web:
+        condition: service_healthy
+      driver-web:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - internal
+
+volumes:
+  mongo_data:
+  redis_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:
+    driver: bridge

@@ -23,6 +23,10 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
+      - name: Normalize GHCR owner for image references
+        id: owner
+        run: echo "name=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
         with:
@@ -34,7 +38,7 @@ jobs:
         id: meta-api
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/livetrack-api
+          images: ghcr.io/${{ steps.owner.outputs.name }}/livetrack-api
           tags: |
             type=ref,event=tag
             type=sha
@@ -54,7 +58,7 @@ jobs:
         id: meta-customer
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/livetrack-customer
+          images: ghcr.io/${{ steps.owner.outputs.name }}/livetrack-customer
           tags: |
             type=ref,event=tag
             type=sha
@@ -79,7 +83,7 @@ jobs:
         id: meta-driver
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/livetrack-driver
+          images: ghcr.io/${{ steps.owner.outputs.name }}/livetrack-driver
           tags: |
             type=ref,event=tag
             type=sha

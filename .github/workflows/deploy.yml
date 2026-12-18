@@ -1,0 +1,143 @@
+name: Deploy to cloud VM
+
+# Manual release promotion. Publish images first with the "Publish container
+# images" workflow, then run this workflow with an explicit image tag.
+#
+# Configure the repository variables VITE_* before publishing frontend images,
+# and configure one GitHub Environment per target (for example "staging" and
+# "production") with these secrets:
+#   DEPLOY_HOST, DEPLOY_USER, DEPLOY_PATH, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS
+#   GHCR_PULL_TOKEN (optional if packages are public)
+#   GHCR_USERNAME    (optional; defaults to the workflow actor)
+#
+# The target server owns <DEPLOY_PATH>/.env.production (mode 600). This workflow
+# only copies the Compose file, Caddyfile, and deploy.sh, then runs deploy.sh
+# over SSH. deploy.sh pulls the requested tag, waits for healthchecks, and runs
+# HTTPS smoke checks for the API and both web apps.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target GitHub environment
+        required: true
+        default: staging
+        type: choice
+        options:
+          - staging
+          - production
+      image_tag:
+        description: Image tag to deploy (for example v1.0.0 or sha-abcdef0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.image_tag }} to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate inputs
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          if [[ ! "$IMAGE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
+            echo "Invalid image_tag: $IMAGE_TAG" >&2
+            exit 1
+          fi
+
+      - name: Configure SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${DEPLOY_SSH_KEY:?DEPLOY_SSH_KEY secret is missing for this environment}"
+          : "${DEPLOY_KNOWN_HOSTS:?DEPLOY_KNOWN_HOSTS secret is missing for this environment}"
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Copy deploy files to server
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          # shellcheck disable=SC2029
+          set -euo pipefail
+          : "${DEPLOY_HOST:?DEPLOY_HOST secret is missing for this environment}"
+          : "${DEPLOY_USER:?DEPLOY_USER secret is missing for this environment}"
+          : "${DEPLOY_PATH:?DEPLOY_PATH secret is missing for this environment}"
+          if [[ ! "$DEPLOY_PATH" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+            echo "DEPLOY_PATH must be an absolute path containing only letters, digits, '.', '_', '-', or '/'." >&2
+            exit 1
+          fi
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          ssh_options=(
+            -i ~/.ssh/deploy_key
+            -o BatchMode=yes
+            -o ConnectTimeout=15
+            -o IdentitiesOnly=yes
+            -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts"
+          )
+          ssh "${ssh_options[@]}" "$target" "mkdir -p '$DEPLOY_PATH'"
+          scp "${ssh_options[@]}" \
+            deploy/docker-compose.prod.yml \
+            deploy/Caddyfile \
+            deploy/deploy.sh \
+            deploy/backup.sh \
+            "$target:$DEPLOY_PATH/"
+          ssh "${ssh_options[@]}" "$target" \
+            "chmod +x '$DEPLOY_PATH/deploy.sh' '$DEPLOY_PATH/backup.sh'"
+
+      - name: Run remote deployment and smoke checks
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME || github.actor }}
+        run: |
+          # shellcheck disable=SC2029
+          set -euo pipefail
+          if [[ ! "$GHCR_USERNAME" =~ ^[A-Za-z0-9-]+$ ]]; then
+            echo "Invalid GHCR username." >&2
+            exit 1
+          fi
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          ssh_options=(
+            -i ~/.ssh/deploy_key
+            -o BatchMode=yes
+            -o ConnectTimeout=15
+            -o IdentitiesOnly=yes
+            -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts"
+          )
+          if [[ -n "$GHCR_PULL_TOKEN" ]]; then
+            # Send the token over stdin so it never appears in remote command args.
+            printf '%s' "$GHCR_PULL_TOKEN" | ssh "${ssh_options[@]}" "$target" \
+              "cd '$DEPLOY_PATH' && ./deploy.sh '$IMAGE_TAG' --read-ghcr-token --ghcr-username '$GHCR_USERNAME'"
+          else
+            ssh "${ssh_options[@]}" "$target" \
+              "cd '$DEPLOY_PATH' && ./deploy.sh '$IMAGE_TAG'"
+          fi
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
