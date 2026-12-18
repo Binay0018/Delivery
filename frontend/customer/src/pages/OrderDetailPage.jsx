@@ -1,0 +1,289 @@
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { api, describeApiError } from '@shared/api.js';
+import { useAuth } from '@shared/auth.jsx';
+import LoadingScreen from '@shared/components/LoadingScreen.jsx';
+import MapView from '@shared/components/MapView.jsx';
+import StatusBadge from '@shared/components/StatusBadge.jsx';
+import {
+  customerCanCancel,
+  formatAddress,
+  formatDateTime,
+  formatTime,
+  statusLabel,
+  trackingActive,
+} from '@shared/format.js';
+
+export default function OrderDetailPage() {
+  const { orderId } = useParams();
+  const { socket } = useAuth();
+  const [order, setOrder] = useState(null);
+  const [driverLocation, setDriverLocation] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [cancelling, setCancelling] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    setActionError('');
+    setOrder(null);
+    setDriverLocation(null);
+
+    (async () => {
+      try {
+        const res = await api.get(`/api/v1/orders/${orderId}`);
+        if (cancelled) return;
+        setOrder(res.data.order);
+        setLoading(false);
+
+        try {
+          // History returns 200 with an empty list until the first ping, unlike
+          // the latest-location endpoint which returns 404 in that case.
+          const locationRes = await api.get(
+            `/api/v1/orders/${orderId}/location/history?limit=1`,
+          );
+          if (!cancelled) setDriverLocation(locationRes.data.locations?.[0] ?? null);
+        } catch {
+          if (!cancelled) setDriverLocation(null);
+        }
+      } catch (loadError) {
+        if (!cancelled) {
+          setError(describeApiError(loadError));
+          setLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [orderId]);
+
+  useEffect(() => {
+    if (!socket || !orderId) return undefined;
+
+    let active = true;
+
+    const onOrderUpdated = ({ order: updated } = {}) => {
+      if (updated?.id === orderId) setOrder(updated);
+    };
+
+    const onOrderLocation = (location) => {
+      if (location?.orderId === orderId) setDriverLocation(location);
+    };
+
+    const subscribe = () => {
+      socket.emit('order:subscribe', { orderId }, (ack) => {
+        if (!active) return;
+        if (ack && ack.ok === false) {
+          setActionError(ack.error?.message || 'Could not subscribe to live updates.');
+        }
+      });
+    };
+
+    socket.on('order:updated', onOrderUpdated);
+    socket.on('order:location', onOrderLocation);
+    socket.on('connect', subscribe);
+    if (socket.connected) subscribe();
+
+    return () => {
+      active = false;
+      socket.off('order:updated', onOrderUpdated);
+      socket.off('order:location', onOrderLocation);
+      socket.off('connect', subscribe);
+      if (socket.connected) socket.emit('order:unsubscribe', { orderId });
+    };
+  }, [socket, orderId]);
+
+  async function handleCancel() {
+    const confirmed = window.confirm(
+      'Cancel this order? This cannot be undone once picked up.',
+    );
+    if (!confirmed) return;
+
+    setCancelling(true);
+    setActionError('');
+    try {
+      const res = await api.patch(`/api/v1/orders/${orderId}/cancel`, {
+        reason: 'Cancelled by customer',
+      });
+      setOrder(res.data.order);
+    } catch (cancelError) {
+      setActionError(describeApiError(cancelError));
+    } finally {
+      setCancelling(false);
+    }
+  }
+
+  if (loading) return <LoadingScreen label="Loading order..." />;
+
+  if (error) {
+    return (
+      <div className="card empty-state">
+        <h2>Could not load this order</h2>
+        <p className="form-error">{error}</p>
+        <Link className="btn btn-ghost" to="/">
+          Back to orders
+        </Link>
+      </div>
+    );
+  }
+
+  if (!order) return null;
+
+  const history = [...(order.statusHistory || [])].reverse();
+  const hasDriver = Boolean(order.driver);
+
+  return (
+    <div className="stack-lg">
+      <div className="page-head">
+        <div>
+          <Link className="back-link" to="/">
+            ← All orders
+          </Link>
+          <p className="eyebrow">Order tracking</p>
+          <h1 className="title-with-badge">
+            {order.orderNumber} <StatusBadge status={order.status} />
+          </h1>
+          <p className="muted">Created {formatDateTime(order.createdAt)}</p>
+        </div>
+        <div className="head-actions">
+          {customerCanCancel(order.status) && (
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={handleCancel}
+              disabled={cancelling}
+            >
+              {cancelling ? 'Cancelling...' : 'Cancel order'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {actionError && (
+        <p className="form-error" role="alert">
+          {actionError}
+        </p>
+      )}
+
+      <div className="detail-grid">
+        <section className="card map-card">
+          <div className="section-head">
+            <div>
+              <p className="eyebrow">Live map</p>
+              <h2>Delivery progress</h2>
+            </div>
+            {driverLocation ? (
+              <span className="live-pill">
+                <span className="pulse" aria-hidden="true" />
+                GPS {formatTime(driverLocation.recordedAt)}
+              </span>
+            ) : (
+              <span className="muted small">No GPS yet</span>
+            )}
+          </div>
+
+          <MapView
+            pickup={order.pickup}
+            dropoff={order.dropoff}
+            driverLocation={driverLocation}
+            height={360}
+          />
+
+          <p className="map-hint">
+            {driverLocation
+              ? `Last driver fix ${formatDateTime(driverLocation.recordedAt)}${
+                  driverLocation.accuracyMeters != null
+                    ? ` · ±${Math.round(driverLocation.accuracyMeters)} m`
+                    : ''
+                }`
+              : trackingActive(order.status)
+                ? 'Your driver has not shared a GPS location yet.'
+                : order.status === 'pending'
+                  ? 'A driver will be assigned by dispatch. GPS tracking starts after assignment.'
+                  : 'No live driver location is available for this order.'}
+          </p>
+        </section>
+
+        <div className="stack">
+          <section className="card">
+            <h2>Delivery details</h2>
+            <div className="route">
+              <div className="route-stop">
+                <span className="route-dot pickup" aria-hidden="true" />
+                <div>
+                  <span className="route-label">Pickup</span>
+                  <p>{formatAddress(order.pickup)}</p>
+                </div>
+              </div>
+              <div className="route-stop">
+                <span className="route-dot dropoff" aria-hidden="true" />
+                <div>
+                  <span className="route-label">Dropoff</span>
+                  <p>{formatAddress(order.dropoff)}</p>
+                </div>
+              </div>
+            </div>
+
+            <dl className="detail-list">
+              <div>
+                <dt>Recipient</dt>
+                <dd>
+                  {order.recipient?.name}
+                  {order.recipient?.phone ? ` · ${order.recipient.phone}` : ''}
+                </dd>
+              </div>
+              <div>
+                <dt>Parcel</dt>
+                <dd>
+                  {order.parcel?.description}
+                  {order.parcel?.weightKg ? ` · ${order.parcel.weightKg} kg` : ''}
+                </dd>
+              </div>
+              {order.notes && (
+                <div>
+                  <dt>Notes</dt>
+                  <dd>{order.notes}</dd>
+                </div>
+              )}
+              <div>
+                <dt>Driver</dt>
+                <dd>
+                  {hasDriver
+                    ? `${order.driver.name}${order.driver.email ? ` · ${order.driver.email}` : ''}`
+                    : 'Awaiting assignment'}
+                </dd>
+              </div>
+              {order.cancellationReason && (
+                <div>
+                  <dt>Cancellation reason</dt>
+                  <dd>{order.cancellationReason}</dd>
+                </div>
+              )}
+            </dl>
+          </section>
+
+          <section className="card">
+            <h2>Status timeline</h2>
+            <ol className="timeline">
+              {history.map((entry, index) => (
+                <li key={`${entry.status}-${entry.changedAt}-${index}`}>
+                  <span className={`timeline-dot status-${entry.status}`} aria-hidden="true" />
+                  <div>
+                    <strong>{statusLabel(entry.status)}</strong>
+                    <p className="muted small">{formatDateTime(entry.changedAt)}</p>
+                    {entry.note && <p>{entry.note}</p>}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

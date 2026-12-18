@@ -33,4 +33,8 @@ export class ApiError extends Error {
   static conflict(code, message, details) {
     return new ApiError(409, code, message, details);
   }
+
+  static tooManyRequests(code, message, details) {
+    return new ApiError(429, code, message, details);
+  }
 }

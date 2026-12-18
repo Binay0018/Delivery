@@ -1,0 +1,331 @@
+import crypto from 'node:crypto';
+import { env } from '../config/env.js';
+import {
+  ORDER_STATUS,
+  canTransition,
+  rolesAllowedForTransition,
+} from '../constants/orderStatus.js';
+import { ROLES } from '../constants/roles.js';
+import { ORDER_EVENT_NAMES, orderEvents } from '../events/orderEvents.js';
+import { Order } from '../models/order.model.js';
+import { User } from '../models/user.model.js';
+import { ApiError } from '../utils/ApiError.js';
+import { idOf, sameId } from '../utils/ids.js';
+import { deleteKey, getJson, setJson } from './cache.service.js';
+
+const ORDER_POPULATE = [
+  { path: 'customer', select: 'name email role' },
+  { path: 'driver', select: 'name email role' },
+];
+
+// No 0/O or 1/I, so order numbers are easy to read aloud over the phone.
+const ORDER_NUMBER_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ORDER_NUMBER_LENGTH = 6;
+const ORDER_NUMBER_ATTEMPTS = 5;
+
+// Only one timestamp field is set per progression status.
+const TIMESTAMP_FIELD_BY_STATUS = Object.freeze({
+  [ORDER_STATUS.PICKED_UP]: 'pickedUpAt',
+  [ORDER_STATUS.DELIVERED]: 'deliveredAt',
+});
+
+const orderDetailCacheKey = (orderId) => `order:detail:${idOf(orderId)}`;
+
+// Emitted after a successful write so the Socket.IO and notification layers
+// can react without the order service depending on them.
+function emitOrderUpdated(action, order, actorId) {
+  orderEvents.emit(ORDER_EVENT_NAMES.UPDATED, {
+    action,
+    order,
+    actorId: idOf(actorId),
+  });
+}
+
+function generateOrderNumber(now = new Date()) {
+  const datePart = now.toISOString().slice(0, 10).replaceAll('-', '');
+  let suffix = '';
+  for (let index = 0; index < ORDER_NUMBER_LENGTH; index += 1) {
+    suffix += ORDER_NUMBER_ALPHABET[crypto.randomInt(ORDER_NUMBER_ALPHABET.length)];
+  }
+  return `LT-${datePart}-${suffix}`;
+}
+
+async function findOrderOrThrow(orderId) {
+  const order = await Order.findById(orderId);
+  if (!order) {
+    throw ApiError.notFound('ORDER_NOT_FOUND', 'Order not found');
+  }
+  return order;
+}
+
+function assertTransitionAllowed(order, toStatus) {
+  if (!canTransition(order.status, toStatus)) {
+    throw ApiError.conflict(
+      'INVALID_ORDER_STATUS_TRANSITION',
+      `Cannot change order status from "${order.status}" to "${toStatus}"`,
+      { from: order.status, to: toStatus },
+    );
+  }
+}
+
+function assertRoleAllowed(order, toStatus, role) {
+  if (!rolesAllowedForTransition(order.status, toStatus).includes(role)) {
+    throw ApiError.forbidden(
+      'FORBIDDEN',
+      'You do not have permission to perform this order transition',
+    );
+  }
+}
+
+function concurrentChangeError(fromStatus, toStatus) {
+  return ApiError.conflict(
+    'INVALID_ORDER_STATUS_TRANSITION',
+    'The order was modified by another request; reload it and try again',
+    { from: fromStatus, to: toStatus },
+  );
+}
+
+export async function createOrder({ customerId, input }) {
+  const now = new Date();
+  const creationEntry = {
+    status: ORDER_STATUS.PENDING,
+    changedBy: customerId,
+    changedAt: now,
+    note: 'Order created',
+  };
+
+  for (let attempt = 1; attempt <= ORDER_NUMBER_ATTEMPTS; attempt += 1) {
+    try {
+      const order = await Order.create({
+        orderNumber: generateOrderNumber(now),
+        customer: customerId,
+        status: ORDER_STATUS.PENDING,
+        pickup: input.pickup,
+        dropoff: input.dropoff,
+        recipient: input.recipient,
+        parcel: input.parcel,
+        notes: input.notes ?? null,
+        statusHistory: [creationEntry],
+      });
+
+      await order.populate(ORDER_POPULATE);
+      emitOrderUpdated('created', order, customerId);
+      return order;
+    } catch (error) {
+      // A random order number collided with an existing one: retry with a new suffix.
+      if (error?.code === 11000 && attempt < ORDER_NUMBER_ATTEMPTS) {
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  throw new Error('Could not generate a unique order number');
+}
+
+export async function listOrders({ user, filters }) {
+  const filter = {};
+
+  // Role + ownership scoping: customers see their own orders, drivers see
+  // orders assigned to them, admins see everything.
+  if (user.role === ROLES.CUSTOMER) {
+    filter.customer = user._id;
+  } else if (user.role === ROLES.DRIVER) {
+    filter.driver = user._id;
+  }
+
+  if (filters.status) {
+    filter.status = filters.status;
+  }
+
+  const skip = (filters.page - 1) * filters.limit;
+
+  const [orders, total] = await Promise.all([
+    Order.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(filters.limit)
+      .populate(ORDER_POPULATE),
+    Order.countDocuments(filter),
+  ]);
+
+  return {
+    orders,
+    meta: {
+      page: filters.page,
+      limit: filters.limit,
+      total,
+      totalPages: Math.ceil(total / filters.limit),
+    },
+  };
+}
+
+function assertCanViewOrder(order, user) {
+  if (user.role === ROLES.ADMIN) return;
+  if (user.role === ROLES.CUSTOMER && sameId(order.customer, user._id)) return;
+  if (user.role === ROLES.DRIVER && sameId(order.driver, user._id)) return;
+
+  throw ApiError.forbidden('ORDER_ACCESS_DENIED', 'You do not have access to this order');
+}
+
+export async function getOrderForUser({ orderId, user }) {
+  const cacheKey = orderDetailCacheKey(orderId);
+  const cached = await getJson(cacheKey);
+
+  // Authorization always runs, even on a cache hit, because the cached
+  // payload is shared between the customer, assigned driver, and admins.
+  if (cached) {
+    assertCanViewOrder(cached, user);
+    return cached;
+  }
+
+  const order = await Order.findById(orderId).populate(ORDER_POPULATE);
+
+  if (!order) {
+    throw ApiError.notFound('ORDER_NOT_FOUND', 'Order not found');
+  }
+
+  assertCanViewOrder(order, user);
+
+  const payload = order.toJSON();
+  await setJson(cacheKey, payload, env.ORDER_CACHE_TTL_SECONDS);
+  return payload;
+}
+
+export async function assignDriver({ actor, orderId, driverId }) {
+  const [order, driver] = await Promise.all([
+    findOrderOrThrow(orderId),
+    User.findById(driverId),
+  ]);
+
+  if (!driver) {
+    throw ApiError.notFound('DRIVER_NOT_FOUND', 'Driver not found');
+  }
+
+  if (driver.role !== ROLES.DRIVER) {
+    throw ApiError.badRequest('INVALID_DRIVER', 'The selected user is not a driver');
+  }
+
+  assertTransitionAllowed(order, ORDER_STATUS.ASSIGNED);
+  assertRoleAllowed(order, ORDER_STATUS.ASSIGNED, actor.role);
+
+  const now = new Date();
+
+  // Conditional update: only succeeds while the order is still pending and
+  // unassigned, so two admins assigning different drivers cannot both win.
+  const updated = await Order.findOneAndUpdate(
+    { _id: order._id, status: ORDER_STATUS.PENDING, driver: null },
+    {
+      $set: {
+        driver: driver._id,
+        status: ORDER_STATUS.ASSIGNED,
+        assignedAt: now,
+      },
+      $push: {
+        statusHistory: {
+          status: ORDER_STATUS.ASSIGNED,
+          changedBy: actor._id,
+          changedAt: now,
+          note: `Assigned to ${driver.name}`,
+        },
+      },
+    },
+    { returnDocument: 'after', runValidators: true },
+  ).populate(ORDER_POPULATE);
+
+  if (!updated) {
+    throw concurrentChangeError(order.status, ORDER_STATUS.ASSIGNED);
+  }
+
+  await deleteKey(orderDetailCacheKey(updated._id));
+  emitOrderUpdated('assigned', updated, actor._id);
+  return updated;
+}
+
+export async function updateOrderStatus({ actor, orderId, toStatus, note }) {
+  const order = await findOrderOrThrow(orderId);
+
+  if (actor.role === ROLES.DRIVER && !sameId(order.driver, actor._id)) {
+    throw ApiError.forbidden(
+      'ORDER_ACCESS_DENIED',
+      'Only the assigned driver can update this order',
+    );
+  }
+
+  assertTransitionAllowed(order, toStatus);
+  assertRoleAllowed(order, toStatus, actor.role);
+
+  const now = new Date();
+  const setFields = { status: toStatus };
+  const timestampField = TIMESTAMP_FIELD_BY_STATUS[toStatus];
+  if (timestampField) {
+    setFields[timestampField] = now;
+  }
+
+  // Conditional update prevents two concurrent requests from both applying
+  // the same transition (e.g. double "delivered" writes).
+  const updated = await Order.findOneAndUpdate(
+    { _id: order._id, status: order.status },
+    {
+      $set: setFields,
+      $push: {
+        statusHistory: {
+          status: toStatus,
+          changedBy: actor._id,
+          changedAt: now,
+          note: note ?? null,
+        },
+      },
+    },
+    { returnDocument: 'after', runValidators: true },
+  ).populate(ORDER_POPULATE);
+
+  if (!updated) {
+    throw concurrentChangeError(order.status, toStatus);
+  }
+
+  await deleteKey(orderDetailCacheKey(updated._id));
+  emitOrderUpdated('status_updated', updated, actor._id);
+  return updated;
+}
+
+export async function cancelOrder({ actor, orderId, reason }) {
+  const order = await findOrderOrThrow(orderId);
+
+  if (actor.role === ROLES.CUSTOMER && !sameId(order.customer, actor._id)) {
+    throw ApiError.forbidden('ORDER_ACCESS_DENIED', 'You can only cancel your own orders');
+  }
+
+  assertTransitionAllowed(order, ORDER_STATUS.CANCELLED);
+  assertRoleAllowed(order, ORDER_STATUS.CANCELLED, actor.role);
+
+  const now = new Date();
+
+  const updated = await Order.findOneAndUpdate(
+    { _id: order._id, status: order.status },
+    {
+      $set: {
+        status: ORDER_STATUS.CANCELLED,
+        cancelledAt: now,
+        cancellationReason: reason ?? null,
+      },
+      $push: {
+        statusHistory: {
+          status: ORDER_STATUS.CANCELLED,
+          changedBy: actor._id,
+          changedAt: now,
+          note: reason ? `Cancelled: ${reason}` : 'Order cancelled',
+        },
+      },
+    },
+    { returnDocument: 'after', runValidators: true },
+  ).populate(ORDER_POPULATE);
+
+  if (!updated) {
+    throw concurrentChangeError(order.status, ORDER_STATUS.CANCELLED);
+  }
+
+  await deleteKey(orderDetailCacheKey(updated._id));
+  emitOrderUpdated('cancelled', updated, actor._id);
+  return updated;
+}

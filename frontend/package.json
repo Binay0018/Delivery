@@ -1,0 +1,33 @@
+{
+  "name": "livetrack-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "LiveTrack customer and driver web apps (React + Vite + Leaflet)",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "scripts": {
+    "dev:customer": "vite --config vite.customer.config.js",
+    "dev:driver": "vite --config vite.driver.config.js",
+    "build": "npm run build:customer && npm run build:driver",
+    "build:customer": "vite build --config vite.customer.config.js",
+    "build:driver": "vite build --config vite.driver.config.js",
+    "preview:customer": "vite preview --config vite.customer.config.js",
+    "preview:driver": "vite preview --config vite.driver.config.js",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8",
+    "socket.io-client": "^4.8.4"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

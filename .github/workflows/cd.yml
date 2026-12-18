@@ -1,0 +1,101 @@
+name: Publish container images
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and push images to GHCR
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: API image metadata
+        id: meta-api
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/livetrack-api
+          tags: |
+            type=ref,event=tag
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta-api.outputs.tags }}
+          labels: ${{ steps.meta-api.outputs.labels }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Customer web image metadata
+        id: meta-customer
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/livetrack-customer
+          tags: |
+            type=ref,event=tag
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push customer web image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: ./frontend/Dockerfile
+          push: true
+          tags: ${{ steps.meta-customer.outputs.tags }}
+          labels: ${{ steps.meta-customer.outputs.labels }}
+          build-args: |
+            APP=customer
+            VITE_API_URL=${{ vars.VITE_API_URL || 'http://localhost:4000' }}
+            VITE_OTHER_APP_URL=${{ vars.VITE_DRIVER_APP_URL || 'http://localhost:5174' }}
+          cache-from: type=gha,scope=customer
+          cache-to: type=gha,mode=max,scope=customer
+
+      - name: Driver web image metadata
+        id: meta-driver
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/livetrack-driver
+          tags: |
+            type=ref,event=tag
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push driver web image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: ./frontend/Dockerfile
+          push: true
+          tags: ${{ steps.meta-driver.outputs.tags }}
+          labels: ${{ steps.meta-driver.outputs.labels }}
+          build-args: |
+            APP=driver
+            VITE_API_URL=${{ vars.VITE_API_URL || 'http://localhost:4000' }}
+            VITE_OTHER_APP_URL=${{ vars.VITE_CUSTOMER_APP_URL || 'http://localhost:5173' }}
+          cache-from: type=gha,scope=driver
+          cache-to: type=gha,mode=max,scope=driver

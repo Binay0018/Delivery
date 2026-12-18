@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
+import { getRedisStatus } from '../config/redis.js';
 
 const router = Router();
 
@@ -19,6 +20,7 @@ router.get('/', (req, res) => {
     data: {
       status: healthy ? 'ok' : 'degraded',
       db: dbState,
+      redis: getRedisStatus(),
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
     },

@@ -2,15 +2,23 @@ import http from 'node:http';
 import app from './app.js';
 import { connectDb, disconnectDb } from './config/db.js';
 import { env } from './config/env.js';
+import { disconnectRedis, initRedis } from './config/redis.js';
+import { closeSocketServer, initSocketServer } from './realtime/socket.js';
 
 let server = null;
+let io = null;
 let isShuttingDown = false;
 
 async function start() {
   const connection = await connectDb(env.MONGO_URI);
   console.log(`[db] Connected to MongoDB (database: ${connection.name})`);
 
+  // Redis is optional. If it is configured, the shared client powers the
+  // Socket.IO adapter, rate-limit counters, and the cache-aside layer.
+  const redisClient = await initRedis();
+
   server = http.createServer(app);
+  io = await initSocketServer(server, { redisClient });
 
   await new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -21,6 +29,7 @@ async function start() {
   });
 
   console.log(`[api] LiveTrack API listening on port ${env.PORT} (${env.NODE_ENV})`);
+  console.log('[socket] Socket.IO ready at /socket.io');
 }
 
 async function shutdown(reason, exitCode = 0) {
@@ -37,12 +46,20 @@ async function shutdown(reason, exitCode = 0) {
   forceExitTimer.unref();
 
   try {
+    if (io) {
+      // io.close() disconnects sockets and closes the attached HTTP server.
+      await closeSocketServer(io);
+      io = null;
+      server = null;
+    }
+
     if (server) {
       await new Promise((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
       });
     }
 
+    await disconnectRedis();
     await disconnectDb();
     clearTimeout(forceExitTimer);
     process.exit(exitCode);

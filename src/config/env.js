@@ -42,6 +42,39 @@ const envSchema = z
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(7),
     BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
 
+    // How long GPS pings are kept before MongoDB's TTL monitor deletes them.
+    LOCATION_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(7),
+
+    // How long in-app notifications are kept (TTL index).
+    NOTIFICATION_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+
+    // Redis is optional: leave REDIS_URL unset to use in-memory fallbacks.
+    REDIS_URL: z.preprocess(
+      (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+      z
+        .string()
+        .refine(
+          (value) => value.startsWith('redis://') || value.startsWith('rediss://'),
+          'REDIS_URL must start with redis:// or rediss://',
+        )
+        .optional(),
+    ),
+    REDIS_REQUIRED: booleanFromString(false),
+    REDIS_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(100).max(30000).default(3000),
+
+    // Rate limiting (Redis-backed when available, memory fallback otherwise).
+    AUTH_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
+    AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(100000).default(20),
+    LOCATION_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
+    LOCATION_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(100000).default(120),
+
+    // Cache-aside TTLs. Set to 0 to disable a cache.
+    ORDER_CACHE_TTL_SECONDS: z.coerce.number().int().min(0).max(3600).default(30),
+    LOCATION_CACHE_TTL_SECONDS: z.coerce.number().int().min(0).max(3600).default(5),
+
+    // Set true only behind a trusted reverse proxy (correct client IPs for rate limiting).
+    TRUST_PROXY: booleanFromString(false),
+
     // HTTP / browser security
     CORS_ORIGINS: z
       .string()

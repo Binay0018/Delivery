@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import { connectDb, disconnectDb } from '../../src/config/db.js';
 import { env } from '../../src/config/env.js';
+import { clearCache } from '../../src/services/cache.service.js';
+import { clearRateLimits } from '../../src/services/rateLimit.service.js';
 
 function assertSafeTestDatabase() {
   if (env.NODE_ENV !== 'test') {
@@ -35,9 +37,11 @@ export async function clearTestDb() {
   assertSafeTestDatabase();
 
   const { collections } = mongoose.connection;
-  await Promise.all(
-    Object.values(collections).map((collection) => collection.deleteMany({})),
-  );
+  await Promise.all([
+    ...Object.values(collections).map((collection) => collection.deleteMany({})),
+    clearCache(),
+    clearRateLimits(),
+  ]);
 }
 
 export async function disconnectTestDb() {

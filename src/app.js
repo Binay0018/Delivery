@@ -5,12 +5,19 @@ import helmet from 'helmet';
 import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware.js';
 import apiRoutes from './routes/index.js';
+import { registerNotificationListeners } from './services/notification.service.js';
 import { ApiError } from './utils/ApiError.js';
 
 const app = express();
 
 // Hide the "X-Powered-By: Express" header.
 app.disable('x-powered-by');
+
+// Behind a trusted reverse proxy, use X-Forwarded-For for req.ip so rate
+// limiting keys on the real client address rather than the proxy's.
+if (env.TRUST_PROXY) {
+  app.set('trust proxy', 1);
+}
 
 // Secure HTTP response headers.
 app.use(helmet());
@@ -47,5 +54,8 @@ app.use(notFoundHandler);
 
 // Central error handler must be registered LAST.
 app.use(errorHandler);
+
+// Wire domain-event consumers (persisted notifications + socket fan-out).
+registerNotificationListeners();
 
 export default app;

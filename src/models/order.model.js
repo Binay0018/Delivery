@@ -1,0 +1,196 @@
+import mongoose from 'mongoose';
+import { ALL_ORDER_STATUSES, ORDER_STATUS } from '../constants/orderStatus.js';
+
+const locationSchema = new mongoose.Schema(
+  {
+    address: {
+      type: String,
+      required: [true, 'Address is required'],
+      trim: true,
+      minlength: [5, 'Address must be at least 5 characters'],
+      maxlength: [200, 'Address must be at most 200 characters'],
+    },
+    lat: {
+      type: Number,
+      min: [-90, 'Latitude must be between -90 and 90'],
+      max: [90, 'Latitude must be between -90 and 90'],
+      default: null,
+    },
+    lng: {
+      type: Number,
+      min: [-180, 'Longitude must be between -180 and 180'],
+      max: [180, 'Longitude must be between -180 and 180'],
+      default: null,
+    },
+  },
+  { _id: false },
+);
+
+const recipientSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: [true, 'Recipient name is required'],
+      trim: true,
+      minlength: [2, 'Recipient name must be at least 2 characters'],
+      maxlength: [80, 'Recipient name must be at most 80 characters'],
+    },
+    phone: {
+      type: String,
+      required: [true, 'Recipient phone is required'],
+      trim: true,
+      minlength: [7, 'Recipient phone must be at least 7 characters'],
+      maxlength: [20, 'Recipient phone must be at most 20 characters'],
+    },
+  },
+  { _id: false },
+);
+
+const parcelSchema = new mongoose.Schema(
+  {
+    description: {
+      type: String,
+      required: [true, 'Parcel description is required'],
+      trim: true,
+      minlength: [2, 'Parcel description must be at least 2 characters'],
+      maxlength: [300, 'Parcel description must be at most 300 characters'],
+    },
+    weightKg: {
+      type: Number,
+      min: [0.01, 'Weight must be greater than 0'],
+      max: [1000, 'Weight must be at most 1000 kg'],
+      default: null,
+    },
+  },
+  { _id: false },
+);
+
+const statusHistorySchema = new mongoose.Schema(
+  {
+    status: {
+      type: String,
+      enum: {
+        values: ALL_ORDER_STATUSES,
+        message: 'Status must be one of: {VALUES}',
+      },
+      required: true,
+    },
+    changedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+    },
+    changedAt: {
+      type: Date,
+      required: true,
+      default: Date.now,
+    },
+    note: {
+      type: String,
+      trim: true,
+      maxlength: [300, 'Note must be at most 300 characters'],
+      default: null,
+    },
+  },
+  { _id: false },
+);
+
+const orderSchema = new mongoose.Schema(
+  {
+    orderNumber: {
+      type: String,
+      required: true,
+      unique: true,
+      trim: true,
+    },
+    customer: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+    },
+    driver: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    status: {
+      type: String,
+      enum: {
+        values: ALL_ORDER_STATUSES,
+        message: 'Status must be one of: {VALUES}',
+      },
+      default: ORDER_STATUS.PENDING,
+      required: true,
+    },
+    pickup: {
+      type: locationSchema,
+      required: true,
+    },
+    dropoff: {
+      type: locationSchema,
+      required: true,
+    },
+    recipient: {
+      type: recipientSchema,
+      required: true,
+    },
+    parcel: {
+      type: parcelSchema,
+      required: true,
+    },
+    notes: {
+      type: String,
+      trim: true,
+      maxlength: [500, 'Notes must be at most 500 characters'],
+      default: null,
+    },
+    statusHistory: {
+      type: [statusHistorySchema],
+      default: [],
+    },
+    assignedAt: {
+      type: Date,
+      default: null,
+    },
+    pickedUpAt: {
+      type: Date,
+      default: null,
+    },
+    deliveredAt: {
+      type: Date,
+      default: null,
+    },
+    cancelledAt: {
+      type: Date,
+      default: null,
+    },
+    cancellationReason: {
+      type: String,
+      trim: true,
+      maxlength: [300, 'Cancellation reason must be at most 300 characters'],
+      default: null,
+    },
+  },
+  {
+    timestamps: true,
+    versionKey: false,
+    toJSON: {
+      transform(_doc, ret) {
+        ret.id = ret._id.toString();
+        delete ret._id;
+        return ret;
+      },
+    },
+  },
+);
+
+// Customer order history: "my orders, newest first".
+orderSchema.index({ customer: 1, createdAt: -1 });
+
+// Driver job list: "my assigned orders, optionally filtered by status".
+orderSchema.index({ driver: 1, status: 1, createdAt: -1 });
+
+// Admin/ops board: all orders filtered by status.
+orderSchema.index({ status: 1, createdAt: -1 });
+
+export const Order = mongoose.model('Order', orderSchema);

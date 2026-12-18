@@ -19,6 +19,22 @@ process.env.CORS_ORIGINS = 'http://localhost:5173,http://localhost:5174';
 process.env.COOKIE_SECURE = 'false';
 process.env.COOKIE_SAME_SITE = 'lax';
 
+// Redis is disabled by default so the test suite only needs MongoDB.
+// Set TEST_REDIS_URL to exercise Redis manually; tests still use memory
+// fallbacks unless a test explicitly calls initRedis().
+process.env.REDIS_URL = process.env.TEST_REDIS_URL || '';
+process.env.REDIS_REQUIRED = 'false';
+process.env.REDIS_CONNECT_TIMEOUT_MS = '500';
+
+// High limits so existing functional tests are not throttled; the limiter
+// itself is tested directly with low limits in tests/rateLimit.test.js.
+process.env.AUTH_RATE_LIMIT_WINDOW_SECONDS = '60';
+process.env.AUTH_RATE_LIMIT_MAX = '100000';
+process.env.LOCATION_RATE_LIMIT_WINDOW_SECONDS = '60';
+process.env.LOCATION_RATE_LIMIT_MAX = '100000';
+
+process.env.TRUST_PROXY = 'false';
+
 // Make sure admin-seed values never leak into test behaviour.
 delete process.env.ADMIN_NAME;
 delete process.env.ADMIN_EMAIL;

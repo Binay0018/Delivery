@@ -47,6 +47,18 @@ services:
       JWT_AUDIENCE: ${JWT_AUDIENCE:-livetrack-clients}
       REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-7}
       BCRYPT_ROUNDS: ${BCRYPT_ROUNDS:-12}
+      LOCATION_RETENTION_DAYS: ${LOCATION_RETENTION_DAYS:-7}
+      NOTIFICATION_RETENTION_DAYS: ${NOTIFICATION_RETENTION_DAYS:-30}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      REDIS_REQUIRED: ${REDIS_REQUIRED:-false}
+      REDIS_CONNECT_TIMEOUT_MS: ${REDIS_CONNECT_TIMEOUT_MS:-3000}
+      AUTH_RATE_LIMIT_WINDOW_SECONDS: ${AUTH_RATE_LIMIT_WINDOW_SECONDS:-60}
+      AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-20}
+      LOCATION_RATE_LIMIT_WINDOW_SECONDS: ${LOCATION_RATE_LIMIT_WINDOW_SECONDS:-60}
+      LOCATION_RATE_LIMIT_MAX: ${LOCATION_RATE_LIMIT_MAX:-120}
+      ORDER_CACHE_TTL_SECONDS: ${ORDER_CACHE_TTL_SECONDS:-30}
+      LOCATION_CACHE_TTL_SECONDS: ${LOCATION_CACHE_TTL_SECONDS:-5}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:5174}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-lax}
@@ -56,9 +68,44 @@ services:
     depends_on:
       mongo:
         condition: service_healthy
-      # Redis is started now so it is ready for Days 3-4.
-      # The Day 1 API does not connect to Redis yet.
+      # Day 4 uses Redis for the Socket.IO adapter, rate limiting, and cache-aside.
+      # If Redis is down, the API degrades to in-memory fallbacks unless REDIS_REQUIRED=true.
       redis:
+        condition: service_healthy
+    networks:
+      - livetrack_net
+
+  customer-web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        APP: customer
+        # Vite bakes these values into the static bundle at build time.
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
+        VITE_OTHER_APP_URL: ${VITE_DRIVER_APP_URL:-http://localhost:5174}
+    restart: unless-stopped
+    ports:
+      - "${CUSTOMER_WEB_PORT:-5173}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - livetrack_net
+
+  driver-web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        APP: driver
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
+        VITE_OTHER_APP_URL: ${VITE_CUSTOMER_APP_URL:-http://localhost:5173}
+    restart: unless-stopped
+    ports:
+      - "${DRIVER_WEB_PORT:-5174}:80"
+    depends_on:
+      api:
         condition: service_healthy
     networks:
       - livetrack_net

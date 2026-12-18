@@ -1,0 +1,145 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: API tests and Redis verification
+    runs-on: ubuntu-latest
+
+    services:
+      mongo:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install API dependencies
+        run: npm ci
+
+      - name: Wait for MongoDB and Redis ports
+        run: |
+          node -e "
+          const net = require('net');
+          const wait = (port) => new Promise((resolve, reject) => {
+            const deadline = Date.now() + 30000;
+            const attempt = () => {
+              const socket = net.connect(port, '127.0.0.1');
+              socket.once('connect', () => { socket.end(); resolve(); });
+              socket.once('error', () => {
+                socket.destroy();
+                if (Date.now() > deadline) reject(new Error('port ' + port + ' not ready'));
+                else setTimeout(attempt, 1000);
+              });
+            };
+            attempt();
+          });
+          Promise.all([wait(27017), wait(6379)])
+            .then(() => console.log('MongoDB and Redis are ready'))
+            .catch((error) => { console.error(error); process.exit(1); });
+          "
+
+      - name: Run API integration tests
+        run: npm test
+
+      - name: Verify two-instance Redis behavior
+        run: npm run verify:redis
+
+  frontend:
+    name: Frontend tests and build
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run frontend unit tests
+        run: npm test
+
+      - name: Build customer and driver apps
+        run: npm run build
+        env:
+          VITE_API_URL: http://localhost:4000
+
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    needs: [api, frontend]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: livetrack-api:ci
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Build customer web image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          push: false
+          tags: livetrack-customer:ci
+          build-args: |
+            APP=customer
+            VITE_API_URL=http://localhost:4000
+            VITE_OTHER_APP_URL=http://localhost:5174
+          cache-from: type=gha,scope=customer
+          cache-to: type=gha,mode=max,scope=customer
+
+      - name: Build driver web image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          push: false
+          tags: livetrack-driver:ci
+          build-args: |
+            APP=driver
+            VITE_API_URL=http://localhost:4000
+            VITE_OTHER_APP_URL=http://localhost:5173
+          cache-from: type=gha,scope=driver
+          cache-to: type=gha,mode=max,scope=driver

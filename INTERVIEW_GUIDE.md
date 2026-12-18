@@ -13,7 +13,7 @@ This file is both the project README and my interview preparation guide. A new s
 - Scaling and failure scenarios
 - Mermaid diagrams
 
-> **Day 1 status:** Foundation only. Auth, RBAC, MongoDB models, error handling, tests, and the Docker foundation are implemented. Orders, live GPS, Socket.io, and Redis integration are intentionally **not** built yet.
+> **Day 5 status:** All five days are implemented. The API covers auth/RBAC, orders, live GPS, optional Redis, rate limiting, caching, and notifications; the React/Vite customer and driver apps provide Leaflet/OpenStreetMap live maps and browser GPS sharing. Deployment artifacts include multi-stage frontend Dockerfiles, Nginx SPA config, Compose `customer-web`/`driver-web` services, GitHub Actions CI, and a GHCR image-publish workflow. Verification: **API 8 suites / 50 tests**, **frontend 2 files / 9 tests**, both Vite production builds, `docker compose config`, browser end-to-end smoke test, and live two-instance Redis verification (`npm run verify:redis`).
 
 ---
 
@@ -36,7 +36,7 @@ This file is both the project README and my interview preparation guide. A new s
 - Admin-only user listing with filtering + pagination, and role update endpoint.
 - Central error handler producing one consistent error shape.
 - Security basics: Helmet, strict CORS allowlist with credentials, 10 KB JSON body limit, generic 500 responses.
-- Dockerfile + `docker-compose.yml` with `api`, `mongo`, and `redis` services, health checks, persistent volumes, and a user-defined bridge network. Redis is started now but not used by the API until Days 3–4.
+- Dockerfile + `docker-compose.yml` with `api`, `mongo`, and `redis` services, health checks, persistent volumes, and a user-defined bridge network. Redis was provisioned on Day 1 and wired into the API on Day 4 (Socket.IO adapter, rate limits, caching).
 - Jest + Supertest integration tests: **24 passing tests** across app foundation, auth, and RBAC.
 - Seed script for the first admin.
 
@@ -55,7 +55,8 @@ Delivery/
 ├── package-lock.json         # commit this: Docker runs `npm ci`
 ├── INTERVIEW_GUIDE.md
 ├── scripts/
-│   └── seedAdmin.js
+│   ├── seedAdmin.js
+│   └── verifyRedis.js        # Day 4 optional two-instance Redis verification
 ├── src/
 │   ├── app.js                # Express app: middleware, routes, error handling
 │   ├── server.js             # process bootstrap, DB connect, graceful shutdown
@@ -312,6 +313,8 @@ Test Suites: 3 passed, 3 total
 Tests:       24 passed, 24 total
 ```
 
+That was the Day 1 baseline. After Day 2 the full suite is **4 suites / 35 tests**; see section 6 of Day 2 below.
+
 If you do not have MongoDB installed locally, start a throwaway one:
 
 ```powershell
@@ -434,7 +437,7 @@ flowchart LR
     Client["curl / Postman / future React apps"] -->|"host port 4000"| API["api (Express 5, Node 24)"]
     subgraph Net["livetrack_net (user-defined Docker bridge network)"]
         API -->|"mongodb://mongo:27017/livetrack"| Mongo[("mongo (MongoDB 8)")]
-        API -.->|"not connected yet: Days 3-4"| Redis[("redis (Redis 7.4)")]
+        API -->|"redis://redis:6379 (Day 4: adapter, cache, limits)"| Redis[("redis (Redis 7.4)")]
         Mongo --- Vol1[("volume: mongo_data")]
         Redis --- Vol2[("volume: redis_data")]
     end
@@ -617,7 +620,8 @@ Each concept is explained first in plain language, then at interview depth.
 - **SameSite cookies:** `Lax` sends cookies on top-level GET navigations but not on most cross-site POSTs; `Strict` is tighter but hurts UX when following links; `None` requires `Secure` and is needed only when frontend and API are on different sites. `localhost:5173` and `localhost:4000` are **same-site** (ports do not matter), so `Lax` works in development. If the apps are deployed on different registrable domains, use `SameSite=None; Secure` and add CSRF protection (CSRF token or strict `Origin` check on refresh/logout).
 - **XSS vs CSRF:** XSS runs attacker JavaScript in your origin; `HttpOnly` cookies cannot be read by it, but an attacker can still make requests while the page is open. CSRF makes the browser send authenticated requests from another site; `SameSite` and JSON-only APIs reduce this risk. Do not store long-lived tokens in `localStorage`; an XSS bug would expose them. Keep the access token in memory and rely on the `HttpOnly` refresh cookie.
 - **Body size limit** (10 KB) reduces memory-exhaustion abuse on tiny JSON payloads.
-- **Not done yet (honest gaps):** rate limiting (Day 4 with Redis), email verification, password reset, MFA, account lockout, audit logging, HTTPS termination. Mention them as production hardening, not as if they exist.
+- **Rate limiting:** implemented on Day 4 (Redis-backed auth and GPS limiters), with in-memory fallback when Redis is unavailable.
+- **Not done yet (honest gaps):** email verification, password reset, MFA, account lockout, audit logging, HTTPS termination. Mention them as production hardening, not as if they exist.
 
 #### 8.9 MongoDB and Mongoose details
 
@@ -713,7 +717,7 @@ Each concept is explained first in plain language, then at interview depth.
 
 **Sample answer:**
 
-"I used Jest with Supertest against the real Express app and a real MongoDB test database, because unique and TTL indexes are part of the behavior I want to verify. The setup runs before app imports, overrides env vars, requires `NODE_ENV=test` and a database name ending in `_test`, drops the test database per file, and rebuilds indexes. I test the happy paths and the security-relevant failures: duplicate email, role escalation attempts, 401 vs 403, refresh rotation, replay revoking the family, session isolation, expired tokens, logout idempotency, and immediate role-change behavior. Tests use bcrypt cost 4 for speed. Before production I would add rate limiting on auth endpoints, email verification, password reset with single-use tokens, account lockout/breach-password checks, audit logs, HTTPS and secure cookies, secret rotation, refresh-token cleanup metrics, integration tests in GitHub Actions, and observability — structured logs, metrics, and tracing. I would also reconsider storing user lookups in Redis to reduce DB reads under load."
+"I used Jest with Supertest against the real Express app and a real MongoDB test database, because unique and TTL indexes are part of the behavior I want to verify. The setup runs before app imports, overrides env vars, requires `NODE_ENV=test` and a database name ending in `_test`, drops the test database per file, and rebuilds indexes. I test the happy paths and the security-relevant failures: duplicate email, role escalation attempts, 401 vs 403, refresh rotation, replay revoking the family, session isolation, expired tokens, logout idempotency, and immediate role-change behavior. Tests use bcrypt cost 4 for speed. Auth rate limiting is now covered by Day 4's Redis-backed limiter. Before production I would add email verification, password reset with single-use tokens, account lockout/breach-password checks, audit logs, HTTPS and secure cookies, secret rotation, refresh-token cleanup metrics, integration tests in GitHub Actions, and observability — structured logs, metrics, and tracing. I would also reconsider caching user lookups in Redis to reduce DB reads under load."
 
 ---
 
@@ -753,7 +757,7 @@ Each concept is explained first in plain language, then at interview depth.
 
 #### What breaks at 100k users / 100k drivers?
 
-- **bcrypt is CPU-bound.** Login/register throughput is limited by hashing cost; Node's main thread can be blocked by bcryptjs. Mitigations: rate limiting, worker threads or a native/offloaded hasher, capacity planning, and never lowering rounds below a safe threshold just for throughput. The heavy 100k-driver load later is location updates, not password logins — handled in Days 3–4 with Redis and Socket.io.
+- **bcrypt is CPU-bound.** Login/register throughput is limited by hashing cost; Node's main thread can be blocked by bcryptjs. Mitigations: rate limiting, worker threads or a native/offloaded hasher, capacity planning, and never lowering rounds below a safe threshold just for throughput. The heavy 100k-driver load later is location updates, not password logins — handled with Socket.IO, per-driver Redis rate limits, and the Redis adapter (Days 3–4).
 - **MongoDB is the Day 1 bottleneck/SPOF.** Use a replica set (primary for writes, secondaries for reads), proper indexes, connection pooling, and monitoring. During a network partition, auth writes (registration, refresh rotation) should prefer **consistency over availability (CP)**: accepting duplicate registrations or allowing two refresh claims would be unsafe. Read-only health or public content might be served from cache if needed.
 - **Per-request user lookup:** At high request rates, one MongoDB read per authenticated request is expensive. Options: cache `userId → {role, tokenVersion}` in Redis with short TTL and invalidate on role change (Day 4), or trust the 15-minute role claim and accept staleness. This is a consistency vs latency/availability trade-off.
 - **Refresh token collection growth:** Every login and refresh adds a document. TTL cleans expired ones, but active sessions accumulate. Indexes on `familyId`/`user` keep family revocation fast. Archive or cap concurrent sessions per user if needed.
@@ -781,7 +785,7 @@ When sockets arrive, the client presents the access token during the Socket.io h
 - [x] `npm install` succeeds; lockfile committed
 - [x] `npm run seed:admin` creates an admin and is idempotent
 - [x] `npm run dev` starts API locally and connects to MongoDB
-- [x] `npm test` passes: 3 suites, 24 tests
+- [x] `npm test` passes: 3 suites, 24 tests (Day 1 baseline; 35 tests after Day 2)
 - [x] Docker image builds and all three Compose services report healthy
 - [x] `docker compose exec api npm run seed:admin` works
 - [x] Register/login/refresh/me/logout work against the Dockerized API
@@ -789,4 +793,2003 @@ When sockets arrive, the client presents the access token during the Socket.io h
 - [x] `.env` is not tracked by Git
 - [x] `INTERVIEW_GUIDE.md` includes Day 1 concepts, Q&A, trade-offs, scaling, and diagrams
 
-**Next (not started): Day 2 — Order model and state machine.** Say `Start Day 2` when you are ready.
+**Day 1 complete.** Day 2 (order model and state machine) is implemented in the section below. The next unstarted milestone is Day 3 — Live GPS tracking and Socket.io.
+
+---
+
+## Day 2 — Order model and lifecycle state machine
+
+### 1. What was built
+
+- `Order` model with a strict lifecycle: `pending → assigned → picked_up → in_transit → delivered`, plus `cancelled` before pickup.
+- Explicit state machine in `src/constants/orderStatus.js`:
+  - `ORDER_STATUS` enum values used by Zod, Mongoose, and the service.
+  - `ORDER_TRANSITIONS` — the only legal one-step transitions.
+  - `ORDER_TRANSITION_ROLES` — which role may perform each transition.
+  - `canTransition()` / `rolesAllowedForTransition()` helpers.
+- Role **and ownership** authorization:
+  - Customers create orders, list/read only their own, and cancel their own orders before pickup.
+  - Drivers list/read only orders assigned to them and advance them through `picked_up → in_transit → delivered`.
+  - Admins list/read every order, assign a pending order to a driver, cancel any non-terminal order, and may override a driver transition operationally.
+- Race-safe writes using **atomic conditional updates** (`findOneAndUpdate` with the expected current status), so two concurrent assignments or two concurrent `picked_up` updates cannot both succeed.
+- Append-only `statusHistory` audit trail embedded in the order document (`status`, `changedBy`, `changedAt`, `note`).
+- Human-readable, non-sequential order numbers (`LT-YYYYMMDD-XXXXXX`) with collision retry on the unique index.
+- Indexes for the three real access patterns: customer history, driver job list, and admin status board.
+- 11 new integration tests; the full suite is now **4 suites / 35 tests passing**.
+
+### 2. Project structure additions
+
+```text
+src/
+├── constants/
+│   └── orderStatus.js        # statuses, transition map, role matrix
+├── controllers/
+│   └── order.controller.js
+├── models/
+│   └── order.model.js
+├── routes/
+│   └── order.routes.js
+├── services/
+│   └── order.service.js      # state machine + ownership + atomic updates
+└── validators/
+    └── order.validator.js
+tests/
+└── orders.test.js
+```
+
+`src/routes/index.js` mounts the new router at `/api/v1/orders`.
+
+### 3. Order state machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: customer creates order
+    pending --> assigned: admin assigns driver
+    pending --> cancelled: customer (owner) or admin
+    assigned --> picked_up: assigned driver (or admin override)
+    assigned --> cancelled: customer (owner) or admin
+    picked_up --> in_transit: assigned driver (or admin override)
+    in_transit --> delivered: assigned driver (or admin override)
+    delivered --> [*]
+    cancelled --> [*]
+```
+
+| From | To | Allowed roles | Extra condition |
+|---|---|---|---|
+| `pending` | `assigned` | admin | Order must be unassigned |
+| `pending` | `cancelled` | customer (owner), admin | — |
+| `assigned` | `picked_up` | driver (assigned), admin | Driver must be the assigned driver |
+| `assigned` | `cancelled` | customer (owner), admin | — |
+| `picked_up` | `in_transit` | driver (assigned), admin | Driver must be the assigned driver |
+| `in_transit` | `delivered` | driver (assigned), admin | Driver must be the assigned driver |
+| `delivered` | — | — | Terminal |
+| `cancelled` | — | — | Terminal |
+
+Design rules:
+
+- **One source of truth.** The transition map is data, not scattered `if` statements. The service asks `canTransition(current, next)` before writing.
+- **Three validation layers.** Zod rejects unknown status values and wrong payload shapes; the Mongoose enum rejects bad data at the persistence boundary; the service rejects *semantically* illegal transitions based on the current state.
+- **409 for illegal transitions, not 400.** The request is well-formed; it conflicts with the resource's current state. That is a `409 Conflict` with `INVALID_ORDER_STATUS_TRANSITION` and `details: { from, to }`.
+- **403 for authorization, 409 for state.** A wrong driver gets `403 ORDER_ACCESS_DENIED`; a correct driver trying to jump from `assigned` straight to `delivered` gets `409`.
+- **Terminal states are final.** `delivered` and `cancelled` have no outgoing transitions, including cancellation of a delivered order.
+
+### 4. API reference (Day 2)
+
+Base URL: `/api/v1`. Every endpoint below requires `Authorization: Bearer <accessToken>`.
+
+| Method | Endpoint | Access | Purpose |
+|---|---|---|---|
+| `POST` | `/orders` | Customer | Create a `pending` order |
+| `GET` | `/orders?status=&page=&limit=` | Any authenticated user | Role-scoped list |
+| `GET` | `/orders/:orderId` | Owner, assigned driver, admin | Single order |
+| `PATCH` | `/orders/:orderId/assign` | Admin | Assign a driver to a pending order |
+| `PATCH` | `/orders/:orderId/status` | Assigned driver, admin | Advance to `picked_up`, `in_transit`, or `delivered` |
+| `PATCH` | `/orders/:orderId/cancel` | Owner (customer), admin | Cancel before pickup |
+
+List scoping is applied **server-side** and cannot be overridden by query parameters:
+
+| Role | Rows returned |
+|---|---|
+| Customer | `customer = req.user._id` |
+| Driver | `driver = req.user._id` |
+| Admin | All orders |
+
+#### Create an order
+
+```json
+{
+  "pickup": {
+    "address": "12 MG Road, Bengaluru",
+    "lat": 12.9716,
+    "lng": 77.5946
+  },
+  "dropoff": {
+    "address": "45 Church Street, Bengaluru",
+    "lat": 12.9756,
+    "lng": 77.6036
+  },
+  "recipient": {
+    "name": "Ravi Kumar",
+    "phone": "+91 98765 43210"
+  },
+  "parcel": {
+    "description": "Small electronics box",
+    "weightKg": 1.5
+  },
+  "notes": "Call on arrival"
+}
+```
+
+- `lat` and `lng` are optional, but must be supplied together and within valid ranges.
+- `notes` and `parcel.weightKg` are optional.
+- Unknown fields are rejected (`.strict()`), so a client cannot inject `customer`, `driver`, `status`, or `orderNumber`.
+
+Response (`201`):
+
+```json
+{
+  "success": true,
+  "data": {
+    "order": {
+      "id": "6753a1b2c3d4e5f6a7b8c9d0",
+      "orderNumber": "LT-20261218-7KQ9ZM",
+      "customer": {
+        "id": "6752f2d8c1a4e8f3a1b2c3d4",
+        "name": "Asha Customer",
+        "email": "asha@example.com",
+        "role": "customer"
+      },
+      "driver": null,
+      "status": "pending",
+      "pickup": {
+        "address": "12 MG Road, Bengaluru",
+        "lat": 12.9716,
+        "lng": 77.5946
+      },
+      "dropoff": {
+        "address": "45 Church Street, Bengaluru",
+        "lat": 12.9756,
+        "lng": 77.6036
+      },
+      "recipient": { "name": "Ravi Kumar", "phone": "+91 98765 43210" },
+      "parcel": { "description": "Small electronics box", "weightKg": 1.5 },
+      "notes": "Call on arrival",
+      "statusHistory": [
+        {
+          "status": "pending",
+          "changedBy": "6752f2d8c1a4e8f3a1b2c3d4",
+          "changedAt": "2026-12-18T10:00:00.000Z",
+          "note": "Order created"
+        }
+      ],
+      "assignedAt": null,
+      "pickedUpAt": null,
+      "deliveredAt": null,
+      "cancelledAt": null,
+      "cancellationReason": null,
+      "createdAt": "2026-12-18T10:00:00.000Z",
+      "updatedAt": "2026-12-18T10:00:00.000Z"
+    }
+  }
+}
+```
+
+The customer and driver are populated with `name`, `email`, and `role` only; `passwordHash` is never selectable in these queries and is stripped by the `User` JSON transform as a second layer.
+
+#### List orders
+
+```http
+GET /api/v1/orders?status=pending&page=1&limit=20
+```
+
+Response (`200`):
+
+```json
+{
+  "success": true,
+  "data": { "orders": [] },
+  "meta": { "page": 1, "limit": 20, "total": 0, "totalPages": 0 }
+}
+```
+
+`status` is optional and must be one of the six statuses. Unknown query parameters and out-of-range pagination return `400 VALIDATION_ERROR`.
+
+#### Assign a driver (admin)
+
+```json
+{ "driverId": "6752f2d8c1a4e8f3a1b2c3d4" }
+```
+
+Success returns the order with `status: "assigned"`, the populated `driver`, `assignedAt`, and an appended history entry:
+
+```json
+{
+  "status": "assigned",
+  "changedBy": "<admin id>",
+  "changedAt": "2026-12-18T10:05:00.000Z",
+  "note": "Assigned to Driver One"
+}
+```
+
+The target user must exist and have the `driver` role:
+- unknown id → `404 DRIVER_NOT_FOUND`
+- existing non-driver → `400 INVALID_DRIVER`
+- order not `pending` → `409 INVALID_ORDER_STATUS_TRANSITION`
+
+#### Advance an order (assigned driver)
+
+```json
+{ "status": "picked_up", "note": "Parcel collected" }
+```
+
+Only `picked_up`, `in_transit`, and `delivered` are accepted here. Assignment and cancellation have dedicated endpoints so they cannot be performed accidentally through a generic status update. The response includes the new status and the matching timestamp (`pickedUpAt`, `deliveredAt`).
+
+#### Cancel an order
+
+```json
+{ "reason": "Changed my plans" }
+```
+
+`reason` is optional. Success returns `status: "cancelled"`, `cancelledAt`, `cancellationReason`, and a history entry. Cancellation is allowed only from `pending` or `assigned`; after pickup the parcel is already in the driver's hands, so cancellation returns `409`.
+
+#### New error codes
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `INVALID_DRIVER` | Assignment target exists but is not a driver |
+| 403 | `ORDER_ACCESS_DENIED` | Authenticated, but not the order owner, assigned driver, or admin |
+| 404 | `ORDER_NOT_FOUND` | Order id does not exist |
+| 404 | `DRIVER_NOT_FOUND` | Assignment target id does not exist |
+| 409 | `INVALID_ORDER_STATUS_TRANSITION` | Illegal transition, terminal state, or a concurrent modification won the race |
+
+### 5. Data model (Day 2)
+
+```mermaid
+erDiagram
+    USER ||--o{ ORDER : "places as customer"
+    USER ||--o{ ORDER : "delivers as driver"
+    ORDER {
+        ObjectId _id PK
+        string orderNumber UK "LT-YYYYMMDD-XXXXXX"
+        ObjectId customer FK
+        ObjectId driver FK "null until assigned"
+        string status "pending | assigned | picked_up | in_transit | delivered | cancelled"
+        object pickup "address, lat, lng"
+        object dropoff "address, lat, lng"
+        object recipient "name, phone"
+        object parcel "description, weightKg"
+        string notes
+        array statusHistory "status, changedBy, changedAt, note"
+        date assignedAt
+        date pickedUpAt
+        date deliveredAt
+        date cancelledAt
+        string cancellationReason
+        date createdAt
+        date updatedAt
+    }
+```
+
+Indexes created on `orders`:
+
+| Index | Supports |
+|---|---|
+| unique `{ orderNumber: 1 }` | Uniqueness and lookup by human-readable number |
+| `{ customer: 1, createdAt: -1 }` | "My orders, newest first" |
+| `{ driver: 1, status: 1, createdAt: -1 }` | Driver job list filtered by status |
+| `{ status: 1, createdAt: -1 }` | Admin/ops board filtered by status |
+
+The schema uses `versionKey: false`; concurrency control comes from conditional updates on `status` rather than Mongoose's `__v`.
+
+### 6. How to test Day 2
+
+#### Automated tests
+
+MongoDB must be running on `127.0.0.1:27017` (or set `TEST_MONGO_URI`). From `D:\Delivery`:
+
+```powershell
+Set-Location D:\Delivery
+npm test
+```
+
+Expected result:
+
+```text
+Test Suites: 4 passed, 4 total
+Tests:       35 passed, 35 total
+```
+
+That was the Day 2 result. After Day 3 the full suite is **5 suites / 42 tests**; see section 7 of Day 3 below.
+
+The 11 new tests in `tests/orders.test.js` cover:
+
+- **Creation** — pending status, order-number format and uniqueness, populated customer without `passwordHash`, initial history entry, persistence; unauthenticated/non-customer rejection; invalid coordinates, missing sections, bad phone, negative weight, unknown fields.
+- **Listing** — customer/driver/admin scoping, status filtering, pagination metadata, newest-first ordering, rejected unknown status and query parameters.
+- **Retrieval** — owner, assigned driver, and admin allowed; other customer and unassigned driver get `403`; invalid and missing ids.
+- **Assignment** — admin-only, driver role validation, unknown driver, repeat assignment, driver sees the job.
+- **Assignment race** — two concurrent assignments: exactly one `200`, one `409`, one driver, one `assigned` history entry.
+- **Happy-path state machine** — `assigned → picked_up → in_transit → delivered`, timestamps, five-entry history, terminal-state enforcement.
+- **Guard rails** — wrong driver, customer using the driver endpoint, skipped transitions, assignment/cancellation through the status endpoint, oversized notes, unknown fields, admin override.
+- **Transition race** — two concurrent `picked_up` updates: one `200`, one `409`, one history entry.
+- **Cancellation** — owner-only for customers, drivers blocked, reason stored, repeat cancellation rejected, assigned-but-not-picked-up allowed, picked-up/delivered rejected, admin cancellation, payload validation.
+
+#### Manual smoke test (PowerShell)
+
+Start the API (`npm run dev` or `docker compose up -d`) and seed the admin (`npm run seed:admin`). Then:
+
+```powershell
+$base = 'http://localhost:4000/api/v1'
+
+# 1. Register a customer and a driver
+$customerBody = @{
+  name = 'Asha Customer'; email = 'asha@example.com'
+  password = 'Password123'; role = 'customer'
+} | ConvertTo-Json
+
+$customer = Invoke-RestMethod -Method Post -Uri "$base/auth/register" `
+  -ContentType 'application/json' -Body $customerBody
+$customerHeaders = @{ Authorization = "Bearer $($customer.data.accessToken)" }
+
+$driverBody = @{
+  name = 'Dev Driver'; email = 'driver@example.com'
+  password = 'Password123'; role = 'driver'
+} | ConvertTo-Json
+
+$driver = Invoke-RestMethod -Method Post -Uri "$base/auth/register" `
+  -ContentType 'application/json' -Body $driverBody
+$driverHeaders = @{ Authorization = "Bearer $($driver.data.accessToken)" }
+$driverId = $driver.data.user.id
+
+# 2. Login as the seeded admin
+$admin = Invoke-RestMethod -Method Post -Uri "$base/auth/login" `
+  -ContentType 'application/json' `
+  -Body (@{ email = 'admin@livetrack.dev'; password = 'Admin@12345' } | ConvertTo-Json)
+$adminHeaders = @{ Authorization = "Bearer $($admin.data.accessToken)" }
+
+# 3. Customer creates an order
+$orderBody = @{
+  pickup   = @{ address = '12 MG Road, Bengaluru'; lat = 12.9716; lng = 77.5946 }
+  dropoff  = @{ address = '45 Church Street, Bengaluru'; lat = 12.9756; lng = 77.6036 }
+  recipient = @{ name = 'Ravi Kumar'; phone = '+91 98765 43210' }
+  parcel   = @{ description = 'Small electronics box'; weightKg = 1.5 }
+  notes    = 'Call on arrival'
+} | ConvertTo-Json -Depth 5
+
+$order = Invoke-RestMethod -Method Post -Uri "$base/orders" `
+  -Headers $customerHeaders -ContentType 'application/json' -Body $orderBody
+$orderId = $order.data.order.id
+$order.data.order | ConvertTo-Json -Depth 6
+
+# 4. Customer sees only their own orders
+Invoke-RestMethod -Uri "$base/orders" -Headers $customerHeaders |
+  ConvertTo-Json -Depth 6
+
+# 5. Admin assigns the driver
+Invoke-RestMethod -Method Patch -Uri "$base/orders/$orderId/assign" `
+  -Headers $adminHeaders -ContentType 'application/json' `
+  -Body (@{ driverId = $driverId } | ConvertTo-Json) |
+  ConvertTo-Json -Depth 6
+
+# 6. Driver advances the order
+foreach ($status in @('picked_up', 'in_transit', 'delivered')) {
+  Invoke-RestMethod -Method Patch -Uri "$base/orders/$orderId/status" `
+    -Headers $driverHeaders -ContentType 'application/json' `
+    -Body (@{ status = $status } | ConvertTo-Json) |
+    Select-Object -ExpandProperty data |
+    Select-Object -ExpandProperty order |
+    Select-Object orderNumber, status
+}
+
+# 7. Illegal transition after delivery -> expect 409
+try {
+  Invoke-RestMethod -Method Patch -Uri "$base/orders/$orderId/status" `
+    -Headers $driverHeaders -ContentType 'application/json' `
+    -Body (@{ status = 'picked_up' } | ConvertTo-Json)
+} catch {
+  [int]$_.Exception.Response.StatusCode
+  $_.ErrorDetails.Message
+}
+
+# 8. Create and cancel a second order
+$second = Invoke-RestMethod -Method Post -Uri "$base/orders" `
+  -Headers $customerHeaders -ContentType 'application/json' -Body $orderBody
+
+Invoke-RestMethod -Method Patch -Uri "$base/orders/$($second.data.order.id)/cancel" `
+  -Headers $customerHeaders -ContentType 'application/json' `
+  -Body (@{ reason = 'Changed my plans' } | ConvertTo-Json) |
+  ConvertTo-Json -Depth 6
+```
+
+#### What to check in MongoDB (optional)
+
+```powershell
+docker compose exec mongo mongosh livetrack --eval `
+  "db.orders.find({}, { orderNumber: 1, status: 1, customer: 1, driver: 1, statusHistory: 1 }).pretty()"
+```
+
+You should see one document per order with embedded history, a null driver until assignment, and timestamps set as the order progresses.
+
+### 7. Concepts used today
+
+#### 7.1 Finite state machines
+
+**Simply:** An order can only be in one of six states, and only certain moves are legal. You cannot deliver an order that was never picked up, and you cannot cancel one that is already delivered.
+
+**In depth:**
+- A finite state machine (FSM) is a set of states, a set of events/transitions, and a start state. Here the states are `pending`, `assigned`, `picked_up`, `in_transit`, `delivered`, `cancelled`; the start state is `pending`.
+- Encoding transitions as a map (`ORDER_TRANSITIONS`) makes illegal moves impossible by construction and keeps the rules reviewable in one file. Adding a state later means updating one map plus the enum, not hunting through controllers.
+- Statuses are strings, not numbers. Strings are self-describing in logs, API responses, and MongoDB queries; numbers save bytes but make debugging and ad-hoc queries harder. At this scale clarity wins.
+- **Illegal transition vs validation error:** a malformed body is `400`; a well-formed request that conflicts with current state is `409`. Clients can distinguish "fix your request" from "reload the order and show the current state".
+- **Why not use a library (XState)?** For six states and one actor type, a map plus two helper functions is smaller and easier to explain. A library pays off with parallel states, guards, and many event types (for example, a full workflow engine).
+- **Why not enforce transitions only in the UI?** The UI is not a security boundary. The server must be the authority, because clients can call the API directly.
+
+#### 7.2 Race-safe writes with atomic conditional updates
+
+**Simply:** Before changing an order, the service re-checks the current status inside the same database write. If another request changed it first, this request changes zero documents and returns `409` instead of overwriting.
+
+**In depth:**
+- The service reads the order first to produce precise errors (404 vs 409 vs 403) and to know the expected status.
+- It then writes with a **compare-and-swap condition**:
+  ```js
+  Order.findOneAndUpdate(
+    { _id: orderId, status: 'assigned' },
+    { $set: { status: 'picked_up', pickedUpAt: now }, $push: { statusHistory: entry } },
+    { returnDocument: 'after', runValidators: true },
+  )
+  ```
+  MongoDB evaluates the filter and applies the update atomically on a single document. Only one concurrent request can match `status: 'assigned'`.
+- Assignment uses `{ _id, status: 'pending', driver: null }`. Two admins dispatching different drivers cannot both win; the loser gets `409`.
+- A naive read-check-write (`if (order.status === 'assigned') { order.status = 'picked_up'; await order.save(); }`) has a **lost update** race: both requests read `assigned`, both write, and the history may record duplicate or contradictory events.
+- **Why not a MongoDB transaction?** The invariant here lives inside one document. Single-document writes are already atomic, so a multi-document transaction adds latency and complexity without adding safety. If history were a separate collection, a transaction (or an idempotent outbox) would be needed.
+- **Why not an optimistic `version` field?** The conditional status *is* the compare-and-swap token. A version field is useful when many unrelated fields can change concurrently; here the state transition is the operation.
+- **Idempotency caveat:** A client that retries a successful `picked_up` request after a network timeout receives `409`, because the transition already happened. That is correct state-wise but not idempotent. Production systems add an `Idempotency-Key` header and store the response, or treat "same target status by the same actor" as a no-op. This is a deliberate Day 2 gap.
+
+#### 7.3 RBAC plus ownership (coarse + fine-grained authorization)
+
+**Simply:** Role checks answer "may a driver use this endpoint?" Ownership checks answer "may *this* driver touch *this* order?"
+
+**In depth:**
+- Route-level `authorize(...)` gives a cheap first gate:
+  - create: `customer`
+  - assign: `admin`
+  - status: `driver` or `admin`
+  - cancel: `customer` or `admin`
+- The service then checks the resource relationship:
+  - customer → `order.customer` must equal `req.user._id`;
+  - driver → `order.driver` must equal `req.user._id`;
+  - admin → allowed.
+- The client never supplies `customerId`; the controller uses `req.user._id`. Combined with strict Zod schemas, this blocks mass assignment of `customer`, `driver`, `status`, and `orderNumber`.
+- **Why `403` instead of `404` for someone else's order?** The id is an unguessable 24-hex ObjectId, and `403` is clearer for debugging. A stricter privacy posture would return `404` to avoid confirming that an order exists. Either is defensible; consistency matters.
+- RBAC alone is insufficient: two customers share the same role, but one must not read or cancel the other's order. That is why ownership lives in the service, not in `authorize`.
+- Driver progression requires both the role (`driver`) **and** assignment (`order.driver === req.user._id`), otherwise any driver could deliver any parcel.
+
+#### 7.4 Audit trail with embedded status history
+
+**Simply:** Every status change appends who changed it, when, and an optional note. The order document tells its own story.
+
+**In depth:**
+- `statusHistory` is append-only from the service. No endpoint lets a client edit or delete history entries.
+- Embedding is a good fit because history is bounded (roughly five entries per order) and always read with the order. One document read returns the full timeline; one atomic update changes the status and appends the event together.
+- A separate `order_events` collection would be better for unbounded, high-volume telemetry (GPS pings on Day 3) or for cross-order analytics. It would require transactions or an outbox to keep order state and events consistent.
+- History entries store `changedBy` as a user id. Populating every historical actor on every read would be expensive; the API returns ids, and the UI can resolve names from its user cache if needed.
+- The `note` field is free text and is **not** a security control; authorization happens before the write. It is capped at 300 characters to bound document growth.
+
+#### 7.5 Human-readable unique order numbers
+
+**Simply:** Customers and support staff refer to `LT-20261218-7KQ9ZM`, not a 24-character hex id.
+
+**In depth:**
+- Format: `LT-` + UTC date (`YYYYMMDD`) + six random characters from a 32-character alphabet that omits ambiguous `0/O/1/I`.
+- Six characters give `32^6 ≈ 1.07 billion` combinations per day. Collisions are rare but possible, so the field has a **unique index** and creation retries up to five times on duplicate-key error `11000`.
+- `crypto.randomInt` is used instead of `Math.random` because order numbers are visible identifiers; predictable sequences make enumeration easier. The suffix is random, so order numbers do not leak volume.
+- Alternatives:
+  - **Database sequence/counter:** gapless and compact, but a hotspot and a contention point; gaps appear on failure anyway.
+  - **UUID/ULID:** unique but unpleasant to read aloud.
+  - **Hash of ObjectId:** deterministic but longer and still not human-friendly.
+- The order number is a **display and support key**, not the authorization key. All endpoints use the ObjectId `:orderId`, so guessing an order number does not grant access.
+
+#### 7.6 Query scoping, filtering, and indexes
+
+**Simply:** The server decides which orders a user can see, and indexes match the three ways orders are actually queried.
+
+**In depth:**
+- The list filter is built from `req.user.role`, never from a client-supplied `customer` or `driver` parameter. A customer cannot ask for someone else's orders by changing a query string.
+- Supported filters: `status`, `page`, `limit`. Strict Zod rejects unknown parameters, which prevents accidental "silently ignored filter" bugs.
+- Sort is `{ createdAt: -1, _id: -1 }`; `_id` is a deterministic tie-breaker when two documents share a millisecond timestamp. Without it, pagination can duplicate or skip rows.
+- Indexes mirror the filters and sorts:
+  - customer history → `{ customer: 1, createdAt: -1 }`
+  - driver jobs → `{ driver: 1, status: 1, createdAt: -1 }`
+  - admin board → `{ status: 1, createdAt: -1 }`
+- `skip`/`limit` is fine at portfolio scale. Deep offsets get slower because MongoDB must walk skipped documents; keyset pagination (`createdAt < cursor`) is the production fix.
+- `countDocuments` runs in parallel with the page query; it is a second query and can be expensive on very large collections. Caching counts or returning `hasMore` instead of totals are common alternatives.
+
+#### 7.7 Nested Mongoose schemas and API serialization
+
+- `pickup`, `dropoff`, `recipient`, and `parcel` are nested schemas with `_id: false`, because they are value objects, not independently addressable resources.
+- Nested schemas give per-field validation and trimming while keeping the document readable (`order.pickup.address`).
+- The root `toJSON` transform maps `_id → id` and removes `_id`, matching the Day 1 API convention. `versionKey: false` keeps `__v` out of responses.
+- Populated `customer` and `driver` docs go through the `User` transform, so they expose `id` and never `passwordHash`.
+- `changedBy` in history is serialized as a hex string because it is not populated; this is intentional to avoid N+1 lookups on every order read.
+
+#### 7.8 Intent-revealing endpoints
+
+- `assign`, `status`, and `cancel` are separate endpoints even though all three change `status`.
+- Each endpoint has a different payload, permission set, and side effects:
+  - assign needs `driverId` and sets `assignedAt`;
+  - status accepts only forward driver transitions and sets progression timestamps;
+  - cancel needs a reason and sets `cancelledAt`.
+- A single `PATCH /orders/:id { status: ... }` would need conditional payload rules and would make it easy to cancel without a reason or assign without a driver. Separate endpoints keep Zod schemas strict and the route table self-documenting.
+- The trade-off is more routes; the benefit is clearer authorization and fewer invalid combinations.
+
+### 8. Likely interview questions with strong sample answers
+
+#### Q1. Walk me through the order lifecycle and how you enforce it.
+
+**Sample answer:**
+
+"An order starts as `pending` when a customer creates it. An admin assigns a driver, which moves it to `assigned`. The assigned driver then moves it to `picked_up`, `in_transit`, and finally `delivered`. Before pickup, the customer or an admin can cancel it; after pickup it cannot be cancelled. I encode the legal one-step transitions in a single `ORDER_TRANSITIONS` map and the allowed roles per transition in `ORDER_TRANSITION_ROLES`. Zod validates the payload, the Mongoose enum protects persistence, and the service checks `canTransition(current, next)` before writing. Illegal transitions return `409 INVALID_ORDER_STATUS_TRANSITION` with `{ from, to }` details, which lets the client refresh and show the true state. `delivered` and `cancelled` are terminal."
+
+#### Q2. Two admins assign different drivers at the same moment. What happens?
+
+**Sample answer:**
+
+"Both requests read the order as `pending`, but the write is a single atomic `findOneAndUpdate` with the filter `{ _id, status: 'pending', driver: null }`. MongoDB applies the filter and update atomically on the document, so only one request can match. The winner sets the driver and appends the assignment event; the loser matches zero documents and receives `409 INVALID_ORDER_STATUS_TRANSITION`. The same compare-and-swap pattern protects status transitions, so two concurrent `picked_up` requests cannot both append history. I have tests that fire both requests concurrently and assert exactly one `200`, one `409`, and one history entry."
+
+#### Q3. How is authorization different from authentication here, and where do ownership checks live?
+
+**Sample answer:**
+
+"Authentication is the Bearer JWT check in `authenticate`, which also reloads the user so role changes apply immediately. Authorization has two layers. Route-level `authorize(...)` checks the coarse role: only customers create, only admins assign, only drivers or admins progress, and only customers or admins cancel. Then the order service checks ownership: a customer can only read or cancel an order where `order.customer` is their id, and a driver can only progress an order where `order.driver` is their id. RBAC alone is not enough because two customers share a role but must not see each other's orders. The client never supplies its own customer id; the controller uses `req.user._id`, and strict Zod schemas reject injected fields."
+
+#### Q4. Why embed status history instead of using a separate events collection?
+
+**Sample answer:**
+
+"Order history is bounded and always read with the order, so embedding is a natural fit. One document read returns the order and its full timeline, and one atomic update changes the status and appends the event together, so they cannot drift apart. A separate collection would be better for unbounded or high-volume events, such as GPS pings, or for cross-order analytics, but then I would need a transaction or an outbox to keep the order state and event log consistent. I also keep the history append-only in the service; there is no endpoint that edits or deletes entries. The `changedBy` field stores a user id rather than a populated name to avoid N+1 lookups on every read."
+
+#### Q5. How do you generate order numbers, and what happens on a collision?
+
+**Sample answer:**
+
+"I use `LT-YYYYMMDD-XXXXXX`, where the suffix is six characters from a 32-character alphabet that omits ambiguous characters. That is about 1.07 billion combinations per day. The order number has a unique index, and creation catches duplicate-key error `11000` and retries up to five times with a new random suffix. I use `crypto.randomInt`, not `Math.random`, because these identifiers are user-visible and should not be predictable. A database sequence would be compact but creates a write hotspot; a UUID would be unique but hard to read over the phone. The order number is for display and support only: every endpoint still authorizes by ObjectId, so knowing an order number does not grant access."
+
+#### Q6. Why separate assign/status/cancel endpoints instead of one PATCH?
+
+**Sample answer:**
+
+"They have different payloads, permissions, and side effects. Assignment needs a driver id and is admin-only; status progression accepts only `picked_up`, `in_transit`, and `delivered` and is restricted to the assigned driver or an admin; cancellation takes an optional reason and is allowed only before pickup. A generic status PATCH would need conditional validation and would make invalid combinations easy, such as cancelling without a reason or assigning without a driver. Separate endpoints let each Zod schema stay strict and make the route table document the workflow. The cost is a few more routes, which is small compared with the clarity and safety."
+
+#### Q7. What races exist in this design, and which are still unsolved?
+
+**Sample answer:**
+
+"Solved: concurrent assignment and concurrent identical transitions, both via atomic conditional updates; duplicate order numbers via the unique index plus retry; and ownership checks against stale client input by always using `req.user._id`. Unsolved and deliberate for Day 2: client retries are not idempotent, so a repeated successful transition returns `409`; an assigned driver who goes offline leaves the order stuck in `assigned` because there is no reassignment timeout or admin unassign flow; and there is no notification fan-out yet. On Day 3 I will add GPS ingestion and Socket.io events, at which point transition writes will also emit real-time updates, and I will need to decide between emitting inside the request and using an outbox for reliability."
+
+#### Q8. How would this scale to 100k orders a day?
+
+**Sample answer:**
+
+"The current indexes match the three access patterns: customer history, driver jobs filtered by status, and the admin status board. At 100k orders a day, deep `skip` pagination becomes the first problem, so I would switch list endpoints to keyset pagination on `createdAt` and `_id`. `countDocuments` on every list request is also expensive; I would return `hasMore` or cache counts. Writes are single-document and already race-safe, but the orders collection grows continuously, so I would archive terminal orders and consider sharding by customer or a hashed key. Order-number uniqueness across shards needs either a globally coordinated counter or the random-suffix approach I already use. GPS pings should not be embedded in orders; they belong in a time-series or capped collection with a TTL. Finally, transition events should feed a queue or outbox for notifications and analytics instead of doing that work inline."
+
+### 9. Trade-offs and "why I chose X over Y" (Day 2)
+
+| Decision | Chose | Alternative | Why | What I give up |
+|---|---|---|---|---|
+| State machine | Explicit transition map in constants | Scattered `if` checks, XState | One reviewable source of truth; tiny dependency-free surface | No built-in guards/history/visualizer from a library |
+| Status representation | Lowercase strings | Numeric codes | Self-describing in logs, JSON, and ad-hoc Mongo queries | Slightly more bytes per document/index |
+| Illegal transition status | `409 Conflict` | `400 Bad Request` | Request is valid; it conflicts with current resource state | Clients must handle a second error class |
+| Concurrency control | Conditional `findOneAndUpdate` on status | Read-modify-write, transactions, version field | Atomic single-document compare-and-swap without extra round trips | Retries are not idempotent; conflicts surface as 409 |
+| History storage | Embedded append-only array | Separate events collection | Bounded size, read with the order, atomic with status | Not suitable for unbounded telemetry or cross-order analytics |
+| Order numbers | Random date-prefixed suffix + unique index + retry | DB sequence, UUID, ObjectId only | Human-readable, non-enumerable, no counter hotspot | Rare retry path; not sortable by creation order |
+| Ownership failure | `403 ORDER_ACCESS_DENIED` | `404 ORDER_NOT_FOUND` | Clearer debugging; ids are unguessable ObjectIds | Confirms that an order id exists |
+| Driver transitions | Assigned driver or admin override | Driver only | Ops can unblock a delivery when a driver's app fails | Admin override is a powerful action; needs audit/alerting |
+| Assignment | Dedicated admin endpoint | Generic status update with `driverId` | Strict payload, clear permission, one side effect | One more route |
+| Cancellation window | Pending and assigned only | Anytime before delivery | Once picked up, the parcel is in the driver's possession | Customer cannot cancel in transit; needs a returns flow later |
+| List filtering | `status` only | Customer/driver/date filters | Covers the three role views without speculative API surface | Admin analytics need more filters later |
+| Pagination | Offset (`skip`/`limit`) | Keyset/cursor | Simple, supports page numbers, fine at portfolio scale | Deep offsets degrade; unstable under heavy inserts |
+
+### 10. Scaling and failure scenarios (Day 2 scope)
+
+#### Multiple API instances
+
+- All order writes go to shared MongoDB and use conditional updates, so no in-memory state can diverge between instances. Two instances handling the same transition race behave exactly like two requests to one instance.
+- `authenticate` still reloads the user per request, so role changes and deletions apply immediately on every instance.
+- Order numbers are generated per request with `crypto.randomInt`; uniqueness is enforced by the database, not by instance-local counters. No coordination is needed.
+- WebSocket fan-out on Day 3 will need Redis Pub/Sub or the Socket.io Redis adapter so events reach clients connected to other instances.
+
+#### What breaks at 100k orders/day
+
+- **Deep pagination:** `skip` walks documents. Switch to keyset pagination.
+- **Count queries:** `countDocuments` on every list call becomes expensive. Return `hasMore`, cache counts, or maintain counters.
+- **Collection growth:** terminal orders accumulate. Archive completed/cancelled orders to cold storage, or use a TTL/retention policy if business rules allow.
+- **Index size:** three compound indexes plus the unique order number cost write throughput and RAM. Monitor index usage and remove unused ones.
+- **Sharding:** shard by `customer` for customer-heavy reads, or by a hashed key for even writes. A globally unique human-readable order number becomes harder; the random-suffix design avoids a global counter.
+- **Hot orders:** a single popular order receives many reads, but writes are serialized by design. Caching reads is possible, but status changes must invalidate the cache.
+
+#### Failure behavior
+
+- **MongoDB unavailable:** order reads and writes fail; the central error handler returns `500`. There is no partial write, because each transition is one document update.
+- **API restart:** in-flight HTTP requests fail, but committed orders and history survive. No server-side state is lost.
+- **Driver app offline:** the order stays `assigned` indefinitely. A production system needs an unassign/reassign policy, assignment timeouts, and driver availability tracking.
+- **Duplicate client retries:** a retried transition returns `409`, which is safe but not idempotent. Add `Idempotency-Key` support if clients retry automatically.
+- **Clock skew:** timestamps are generated by the API server. Multiple instances with skewed clocks can produce slightly out-of-order `changedAt` values. Use NTP and treat database `createdAt`/history as approximate ordering; the status sequence itself is authoritative.
+- **Lost notifications (Day 3 preview):** if a transition succeeds but the socket emit fails, clients can miss the event. A transactional outbox or change stream would make notification delivery reliable.
+
+#### Race conditions handled on Day 2
+
+| Race | Protection |
+|---|---|
+| Two admins assign different drivers | Atomic update filtered on `{ status: 'pending', driver: null }` |
+| Two identical status transitions | Atomic update filtered on the expected current status |
+| Duplicate order numbers | Unique index + bounded retry on `11000` |
+| Customer A cancelling customer B's order | Ownership check against `req.user._id` |
+| Unassigned driver progressing an order | Assignment check in the service |
+| Client injecting `customer`/`driver`/`status` | Strict Zod schemas + server-derived ids |
+| Role changed mid-session | `authenticate` reloads the user on every request |
+
+### 11. Day 2 checklist
+
+- [x] `Order` model with statuses, nested addresses/recipient/parcel, timestamps, and history
+- [x] Explicit state machine with transition and role maps
+- [x] Customer create/list/read/cancel with ownership checks
+- [x] Driver list/read and forward-only progression for assigned orders
+- [x] Admin list/read/assign/cancel and operational override
+- [x] Atomic conditional updates for assignment and transitions
+- [x] Unique human-readable order numbers with retry
+- [x] Indexes for customer, driver, and admin access patterns
+- [x] Zod validation for every new request shape
+- [x] 11 new integration tests; full suite **4 suites / 35 tests passing**
+- [x] Race tests for concurrent assignment and concurrent transitions
+- [x] `INTERVIEW_GUIDE.md` Day 2 section: API, diagrams, concepts, Q&A, trade-offs, scaling
+
+**Day 2 complete.** Day 3 (live GPS tracking with Socket.IO) and Day 4 (Redis integration, rate limiting, caching, and notifications) are implemented in the sections below. The next unstarted milestone is Day 5 — frontend apps, maps, CI/CD, and deployment.
+
+---
+
+## Day 3 — Live GPS tracking and Socket.IO
+
+### 1. What was built
+
+- **Socket.IO server** attached to the same HTTP server/port as Express in `src/realtime/socket.js`.
+- **Handshake authentication** mirroring HTTP `authenticate`:
+  - accepts `auth: { token }` or `Authorization: Bearer <token>` on the handshake;
+  - verifies the access JWT (signature, expiry, issuer, audience, `type: "access"`);
+  - reloads the user from MongoDB so deleted users cannot connect;
+  - rejects with `connect_error` carrying `error.data.code` (`UNAUTHORIZED`, `ACCESS_TOKEN_EXPIRED`, `INVALID_ACCESS_TOKEN`).
+- **Rooms for targeted fan-out**:
+  - `user:<userId>` — every socket joins its personal room on connect;
+  - `admins` — admin sockets join automatically;
+  - `order:<orderId>` — joined via `order:subscribe` only after the same ownership/role check used by `GET /orders/:orderId`.
+- **Real-time order lifecycle events**:
+  - order services emit domain events after successful writes (`created`, `assigned`, `status_updated`, `cancelled`);
+  - the Socket.IO layer forwards them as `order:updated` to the order room, the customer's room, the driver's room, and admins;
+  - Socket.IO de-duplicates sockets that belong to several target rooms, so a customer subscribed to the order receives one event.
+- **Live GPS pipeline** shared by REST and sockets:
+  - driver emits `location:update` (or calls `POST /orders/:orderId/location`);
+  - validated with Zod (lat/lng ranges, optional accuracy/heading/speed, server-assigned timestamp);
+  - only the **assigned driver** on an **active order** (`assigned`, `picked_up`, `in_transit`) may publish;
+  - persisted as a full `LocationPing` (history) plus an upserted `DriverLocation` (latest snapshot per driver);
+  - broadcast as `order:location` to the order room, the customer's room, the driver's room, and admins.
+- **Tracking read APIs**:
+  - `GET /orders/:orderId/location` — latest ping (same access rules as reading the order);
+  - `GET /orders/:orderId/location/history?limit=` — newest-first history;
+  - `GET /admin/driver-locations?limit=` — admin live map of the latest position per driver.
+- **Geospatial + retention indexes**: 2dsphere index on ping locations, TTL index for `LOCATION_RETENTION_DAYS` (default 7), compound indexes for order history and driver trails.
+- **Env + dependencies**: `LOCATION_RETENTION_DAYS` added; `socket.io` added as a dependency and `socket.io-client` as a dev dependency.
+- **7 new integration tests**; the full suite is now **5 suites / 42 tests passing**.
+
+### 2. Project structure additions
+
+```text
+src/
+├── events/
+│   └── orderEvents.js          # process-local domain event bus
+├── models/
+│   ├── geoPoint.schema.js      # shared GeoJSON Point sub-schema
+│   ├── locationPing.model.js   # ping history (2dsphere + TTL)
+│   └── driverLocation.model.js # latest snapshot per driver (unique driver)
+├── realtime/
+│   └── socket.js               # Socket.IO auth, rooms, event handlers + fan-out
+├── controllers/
+│   └── location.controller.js
+├── services/
+│   └── location.service.js
+├── validators/
+│   └── location.validator.js
+└── utils/
+    └── ids.js                  # idOf()/sameId() shared across services
+tests/
+└── realtime.test.js
+```
+
+`src/server.js` now creates the HTTP server, attaches Socket.IO, and closes both during graceful shutdown. `src/utils/ids.js` was extracted from the Day 2 order service and reused by the location service and socket layer.
+
+### 3. Realtime architecture
+
+```mermaid
+flowchart LR
+    Customer["Customer app / test client"] -->|"REST + WebSocket"| API["Express 5"]
+    Driver["Driver app / test client"] -->|"REST + WebSocket"| API
+    Admin["Admin dashboard"] -->|"REST + WebSocket"| API
+
+    API --> Routes["REST routes"]
+    Routes --> Services["order.service / location.service"]
+    Services --> Mongo[("MongoDB: orders, locationpings, driverlocations")]
+    Services --> Bus["orderEvents (EventEmitter)"]
+
+    API <--> Socket["Socket.IO server"]
+    Socket --> Bus
+    Socket --> Rooms["Rooms: user:<id>, admins, order:<id>"]
+    Rooms --> Customer
+    Rooms --> Driver
+    Rooms --> Admin
+```
+
+#### Driver location update path
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant D as Driver socket
+    participant S as Socket.IO
+    participant L as location.service
+    participant M as MongoDB
+    participant B as orderEvents
+    participant C as Customer socket
+
+    D->>S: location:update {orderId, lat, lng, accuracy, heading, speed}
+    S->>S: Zod validate payload
+    S->>L: recordDriverLocation({actor, orderId, input})
+    L->>M: Order.findById(orderId)
+    L->>L: check role=driver, assigned driver, status in assigned/picked_up/in_transit
+    L->>M: LocationPing.create(...)  (history)
+    L->>M: DriverLocation.findOneAndUpdate({driver}, {$set...}, upsert:true)
+    L->>B: emit order.location
+    B->>S: forwardDomainEvents listener
+    S->>C: order:location (to order room + customer room + driver room + admins)
+    S-->>D: ack {ok:true, data:{location}}
+```
+
+### 4. Socket.IO protocol reference
+
+Client connection:
+
+```js
+import { io } from 'socket.io-client';
+
+const socket = io('http://localhost:4000', {
+  auth: { token: accessToken },
+  transports: ['websocket'], // optional; polling works too
+});
+
+socket.on('connect_error', (error) => {
+  // error.data.code: UNAUTHORIZED | ACCESS_TOKEN_EXPIRED | INVALID_ACCESS_TOKEN
+});
+```
+
+Non-browser clients (Node/Postman/load tests) can instead send `Authorization: Bearer <token>` in handshake headers.
+
+#### Client → server events
+
+| Event | Payload | Ack success | Ack failure |
+|---|---|---|---|
+| `order:subscribe` | `{ "orderId": "<ObjectId>" }` | `{ "ok": true, "data": { "orderId": "...", "status": "pending" } }` | `{ "ok": false, "error": { "code": "...", "message": "...", "details"?: ... } }` |
+| `order:unsubscribe` | `{ "orderId": "<ObjectId>" }` | `{ "ok": true, "data": { "orderId": "..." } }` | `VALIDATION_ERROR` |
+| `location:update` | `{ "orderId": "<ObjectId>", "lat": 12.98, "lng": 77.6, "accuracyMeters"?: 6, "heading"?: 45, "speedKph"?: 30 }` | `{ "ok": true, "data": { "location": { ... } } }` | `VALIDATION_ERROR`, `FORBIDDEN`, `ORDER_ACCESS_DENIED`, `ORDER_NOT_FOUND`, `ORDER_NOT_TRACKABLE` |
+
+Notes:
+
+- Every client event supports an optional acknowledgement callback. Errors are returned in the ack (not thrown); unexpected server errors are logged server-side and acked as a generic `INTERNAL_SERVER_ERROR`.
+- `order:subscribe` reuses the Day 2 access rules: owner customer, assigned driver, or admin. A customer cannot subscribe to another customer's order.
+- `location:update` is allowed only for the assigned driver while the order status is `assigned`, `picked_up`, or `in_transit`. Unknown fields (including client-supplied timestamps) are rejected by `.strict()` schemas.
+
+#### Server → client events
+
+| Event | Rooms | Payload |
+|---|---|---|
+| `order:updated` | `order:<id>`, `user:<customerId>`, `user:<driverId>` (if assigned), `admins` | `{ "action": "created" \| "assigned" \| "status_updated" \| "cancelled", "order": { ...full order... } }` |
+| `order:location` | `order:<id>`, `user:<customerId>`, `user:<driverId>`, `admins` | `{ "id", "orderId", "driverId", "lat", "lng", "accuracyMeters", "heading", "speedKph", "recordedAt" }` |
+
+Room membership:
+
+| Room | Joined when |
+|---|---|
+| `user:<userId>` | Automatically on authenticated connect |
+| `admins` | Automatically on connect if `role === "admin"` |
+| `order:<orderId>` | After a successful `order:subscribe` authorization check |
+
+`order:updated` order payload is identical in shape to the REST `data.order` object. Clients that reconnect or miss an event should re-fetch via REST — realtime delivery is an optimization, REST is the source of truth.
+
+### 5. API reference (Day 3)
+
+| Method | Endpoint | Access | Purpose |
+|---|---|---|---|
+| `POST` | `/api/v1/orders/:orderId/location` | Assigned driver | Share a GPS reading (REST fallback / alternative to `location:update`) |
+| `GET` | `/api/v1/orders/:orderId/location` | Owner customer, assigned driver, admin | Latest location ping for the order |
+| `GET` | `/api/v1/orders/:orderId/location/history?limit=` | Owner customer, assigned driver, admin | Newest-first location history (`limit` 1–100, default 20) |
+| `GET` | `/api/v1/admin/driver-locations?limit=` | Admin | Latest snapshot per driver for the live map (`limit` 1–100, default 50) |
+
+#### Share a GPS reading (REST)
+
+```http
+POST /api/v1/orders/6753a1b2c3d4e5f6a7b8c9d0/location
+Authorization: Bearer <driver access token>
+Content-Type: application/json
+
+{
+  "lat": 12.98,
+  "lng": 77.6,
+  "accuracyMeters": 6,
+  "heading": 45,
+  "speedKph": 30
+}
+```
+
+`accuracyMeters`, `heading`, and `speedKph` are optional. Response (`201`):
+
+```json
+{
+  "success": true,
+  "data": {
+    "location": {
+      "id": "6754b1b2c3d4e5f6a7b8c9d1",
+      "orderId": "6753a1b2c3d4e5f6a7b8c9d0",
+      "driverId": "6752f2d8c1a4e8f3a1b2c3d4",
+      "lat": 12.98,
+      "lng": 77.6,
+      "accuracyMeters": 6,
+      "heading": 45,
+      "speedKph": 30,
+      "recordedAt": "2026-12-18T11:15:00.000Z"
+    }
+  }
+}
+```
+
+`recordedAt` is generated by the server; clients cannot supply it (`VALIDATION_ERROR`).
+
+#### Latest location / history responses
+
+```json
+{
+  "success": true,
+  "data": {
+    "location": {
+      "id": "6754b1b2c3d4e5f6a7b8c9d1",
+      "orderId": "6753a1b2c3d4e5f6a7b8c9d0",
+      "driverId": "6752f2d8c1a4e8f3a1b2c3d4",
+      "lat": 12.98,
+      "lng": 77.6,
+      "accuracyMeters": 6,
+      "heading": 45,
+      "speedKph": 30,
+      "recordedAt": "2026-12-18T11:15:00.000Z"
+    }
+  }
+}
+```
+
+History (`200`):
+
+```json
+{
+  "success": true,
+  "data": { "locations": [ /* newest first */ ] },
+  "meta": { "limit": 20, "count": 2 }
+}
+```
+
+If no driver has shared location yet, `GET .../location` returns `404 LOCATION_NOT_AVAILABLE`. The order access check runs first, so a non-owner receives `403 ORDER_ACCESS_DENIED` (or `404 ORDER_NOT_FOUND` for an unknown order).
+
+#### Admin live map response
+
+```json
+{
+  "success": true,
+  "data": {
+    "locations": [
+      {
+        "driverId": "6752f2d8c1a4e8f3a1b2c3d4",
+        "orderId": "6753a1b2c3d4e5f6a7b8c9d0",
+        "lat": 12.95,
+        "lng": 77.55,
+        "accuracyMeters": 8,
+        "heading": 90,
+        "speedKph": 24,
+        "updatedAt": "2026-12-18T11:20:00.000Z",
+        "driver": {
+          "id": "6752f2d8c1a4e8f3a1b2c3d4",
+          "name": "Driver One",
+          "email": "driver1@example.com",
+          "role": "driver"
+        },
+        "order": {
+          "id": "6753a1b2c3d4e5f6a7b8c9d0",
+          "orderNumber": "LT-20261218-7KQ9ZM",
+          "status": "in_transit"
+        }
+      }
+    ]
+  },
+  "meta": { "limit": 50, "count": 1 }
+}
+```
+
+#### New error codes
+
+| Status / channel | Code | When |
+|---|---|---|
+| REST 403 / socket ack | `ORDER_ACCESS_DENIED` | Caller is not the assigned driver (or not allowed to read the order) |
+| REST 403 / socket ack | `FORBIDDEN` | Role is not allowed (for example a customer calling `location:update`) |
+| REST 404 | `LOCATION_NOT_AVAILABLE` | Order has no GPS pings yet |
+| REST 409 / socket ack | `ORDER_NOT_TRACKABLE` | Order is `pending`, `delivered`, or `cancelled`; `details: { status }` |
+| REST 404 / socket ack | `ORDER_NOT_FOUND` | Unknown order id |
+| socket ack | `VALIDATION_ERROR` | Invalid payload, unknown field, bad `orderId`, out-of-range GPS values |
+| socket `connect_error` | `UNAUTHORIZED`, `ACCESS_TOKEN_EXPIRED`, `INVALID_ACCESS_TOKEN` | Handshake token missing/expired/invalid or user deleted |
+
+### 6. Data model (Day 3)
+
+```mermaid
+erDiagram
+    USER ||--o{ LOCATION_PING : "driver sends"
+    ORDER ||--o{ LOCATION_PING : "has history"
+    USER ||--|| DRIVER_LOCATION : "latest snapshot"
+    ORDER ||--o{ DRIVER_LOCATION : "current job"
+    ORDER {
+        ObjectId _id PK
+        string orderNumber UK
+        ObjectId customer FK
+        ObjectId driver FK
+        string status
+    }
+    LOCATION_PING {
+        ObjectId _id PK
+        ObjectId driver FK
+        ObjectId order FK
+        object location "GeoJSON Point [lng, lat]"
+        number accuracyMeters "0..5000 or null"
+        number heading "0..360 or null"
+        number speedKph "0..300 or null"
+        date recordedAt "server time, TTL"
+        date createdAt
+    }
+    DRIVER_LOCATION {
+        ObjectId _id PK
+        ObjectId driver FK "unique"
+        ObjectId order FK
+        object location "GeoJSON Point [lng, lat]"
+        number accuracyMeters
+        number heading
+        number speedKph
+        date createdAt
+        date updatedAt
+    }
+```
+
+Indexes created:
+
+**`locationpings`**
+
+| Index | Type | Supports |
+|---|---|---|
+| `{ location: "2dsphere" }` | Geospatial | Nearby/location-based queries (Day 4+) |
+| `{ order: 1, recordedAt: -1, _id: -1 }` | Compound | Latest ping + newest-first order history |
+| `{ driver: 1, recordedAt: -1 }` | Compound | Driver trail queries |
+| `{ recordedAt: 1 }` | TTL (`LOCATION_RETENTION_DAYS`) | Automatic deletion of old pings |
+
+**`driverlocations`**
+
+| Index | Type | Supports |
+|---|---|---|
+| `{ driver: 1 }` (from `unique: true`) | Unique | One snapshot per driver; upsert target |
+| `{ updatedAt: -1 }` | Single | Admin live map sorted by freshest |
+| `{ order: 1 }` | Single | Lookup by current order |
+
+### 7. How to test Day 3
+
+#### Automated tests
+
+MongoDB must be running on `127.0.0.1:27017` (or `TEST_MONGO_URI`). From `D:\Delivery`:
+
+```powershell
+Set-Location D:\Delivery
+npm test
+```
+
+Expected result:
+
+```text
+Test Suites: 5 passed, 5 total
+Tests:       42 passed, 42 total
+```
+
+What `tests/realtime.test.js` covers (7 tests):
+
+- **Socket auth** — missing token, invalid token, expired token, token for a deleted user; valid token via `auth.token` and via `Authorization` handshake header.
+- **Room subscription authorization** — owner customer and admin allowed; other customer and unassigned driver get `ORDER_ACCESS_DENIED`; assigned driver allowed after assignment; invalid/unknown payloads rejected; unsubscribe works.
+- **Order lifecycle broadcasts** — `created`, `assigned`, `status_updated`, `cancelled` events delivered to the right customer/driver/admin rooms; unrelated customer receives nothing; a customer subscribed to both their personal room and the order room receives the status update exactly once.
+- **Socket GPS sharing** — assigned driver's `location:update` is validated, acked, persisted as a ping + snapshot, broadcast to customer and admin (not unrelated customers), and readable via REST.
+- **Socket GPS rejection** — bad coordinates, unknown/spoofed fields, invalid/missing order, customer role, wrong driver, and post-delivery tracking all fail without persisting anything.
+- **REST location endpoints** — role/ownership enforcement on POST and GET, validation, latest vs history ordering, `limit` bounds, `LOCATION_NOT_AVAILABLE`, delivered orders return `ORDER_NOT_TRACKABLE`.
+- **Admin live map** — latest snapshot per driver (multiple pings → one row, newest coordinates), populated driver/order metadata, limit validation, admin-only access.
+
+#### Manual smoke test
+
+Start the API locally or with Docker (`npm run dev` / `docker compose up -d --build`). Socket.IO is served on the same port as REST (`http://localhost:4000/socket.io`), so no extra port or Compose change is needed.
+
+PowerShell (REST side + seeding users) — assuming the seeded admin exists (`npm run seed:admin`):
+
+```powershell
+$base = 'http://localhost:4000/api/v1'
+
+$customer = Invoke-RestMethod -Method Post -Uri "$base/auth/register" -ContentType 'application/json' -Body (@{
+  name = 'Asha Customer'; email = 'asha@example.com'; password = 'Password123'; role = 'customer'
+} | ConvertTo-Json)
+$customerToken = $customer.data.accessToken
+
+$driver = Invoke-RestMethod -Method Post -Uri "$base/auth/register" -ContentType 'application/json' -Body (@{
+  name = 'Dev Driver'; email = 'driver@example.com'; password = 'Password123'; role = 'driver'
+} | ConvertTo-Json)
+$driverToken = $driver.data.accessToken
+$driverId = $driver.data.user.id
+
+$admin = Invoke-RestMethod -Method Post -Uri "$base/auth/login" -ContentType 'application/json' -Body (@{
+  email = 'admin@livetrack.dev'; password = 'Admin@12345'
+} | ConvertTo-Json)
+$adminToken = $admin.data.accessToken
+
+$order = Invoke-RestMethod -Method Post -Uri "$base/orders" -Headers @{ Authorization = "Bearer $customerToken" } -ContentType 'application/json' -Body (@{
+  pickup = @{ address = '12 MG Road, Bengaluru'; lat = 12.9716; lng = 77.5946 }
+  dropoff = @{ address = '45 Church Street, Bengaluru'; lat = 12.9756; lng = 77.6036 }
+  recipient = @{ name = 'Ravi Kumar'; phone = '+91 98765 43210' }
+  parcel = @{ description = 'Box'; weightKg = 1.5 }
+} | ConvertTo-Json -Depth 5)
+$orderId = $order.data.order.id
+
+Invoke-RestMethod -Method Patch -Uri "$base/orders/$orderId/assign" `
+  -Headers @{ Authorization = "Bearer $adminToken" } -ContentType 'application/json' `
+  -Body (@{ driverId = $driverId } | ConvertTo-Json) | Out-Null
+
+# REST GPS update from the assigned driver
+Invoke-RestMethod -Method Post -Uri "$base/orders/$orderId/location" `
+  -Headers @{ Authorization = "Bearer $driverToken" } -ContentType 'application/json' `
+  -Body (@{ lat = 12.98; lng = 77.61; accuracyMeters = 6; heading = 45; speedKph = 30 } | ConvertTo-Json) |
+  ConvertTo-Json -Depth 6
+
+# Latest + history as the customer
+Invoke-RestMethod -Uri "$base/orders/$orderId/location" -Headers @{ Authorization = "Bearer $customerToken" } |
+  ConvertTo-Json -Depth 6
+Invoke-RestMethod -Uri "$base/orders/$orderId/location/history?limit=5" -Headers @{ Authorization = "Bearer $customerToken" } |
+  ConvertTo-Json -Depth 6
+
+# Admin live map
+Invoke-RestMethod -Uri "$base/admin/driver-locations" -Headers @{ Authorization = "Bearer $adminToken" } |
+  ConvertTo-Json -Depth 6
+```
+
+Socket side (Node, run from `D:\Delivery`; uses the dev dependency `socket.io-client`). Replace the three tokens with values from the PowerShell output or re-login:
+
+```js
+// node --input-type=module
+import { io } from 'socket.io-client';
+
+const base = 'http://localhost:4000';
+const [customerToken, driverToken, orderId] = process.argv.slice(1); // or paste values
+
+const customer = io(base, { auth: { token: customerToken }, transports: ['websocket'] });
+const driver = io(base, { auth: { token: driverToken }, transports: ['websocket'] });
+
+customer.on('order:updated', (event) => console.log('order:updated', event.action));
+customer.on('order:location', (location) => {
+  console.log('order:location', location.lat, location.lng, location.speedKph);
+});
+
+await new Promise((resolve) => customer.once('connect', resolve));
+await new Promise((resolve) => driver.once('connect', resolve));
+
+customer.emit('order:subscribe', { orderId }, (ack) => console.log('subscribe ack', ack));
+
+const ack = await new Promise((resolve) =>
+  driver.emit(
+    'location:update',
+    { orderId, lat: 12.99, lng: 77.62, accuracyMeters: 5, heading: 90, speedKph: 28 },
+    resolve,
+  ),
+);
+console.log('location ack', ack);
+
+// Driver status updates still go through REST; connect sockets first to see:
+// order:updated { action: 'status_updated' } on the customer socket.
+// Then disconnect:
+customer.disconnect();
+driver.disconnect();
+```
+
+#### What to check in MongoDB (optional)
+
+```powershell
+docker compose exec mongo mongosh livetrack --eval `
+  "db.locationpings.find({}, { order: 1, driver: 1, location: 1, recordedAt: 1 }).sort({ recordedAt: -1 }).limit(5).pretty()"
+docker compose exec mongo mongosh livetrack --eval `
+  "db.driverlocations.find({}, { driver: 1, order: 1, location: 1, updatedAt: 1 }).pretty()"
+```
+
+You should see GeoJSON points with `coordinates: [lng, lat]` (longitude first), `recordedAt`/`updatedAt` timestamps, and only one `driverlocations` document per driver even after many pings.
+
+### 8. Concepts used today
+
+#### 8.1 WebSockets vs polling and what Socket.IO adds
+
+**Simply:** Normally HTTP is request/response: the client asks, the server answers. For live tracking we want the server to push updates immediately. A WebSocket keeps one long-lived bidirectional connection open. Socket.IO is a library on top of WebSockets (with fallbacks) that adds rooms, reconnection, acknowledgements, and namespaces.
+
+**In depth:**
+- Plain HTTP polling would mean the customer's app asks "where is my order?" every few seconds — wasted requests, latency, and load. Server-Sent Events (SSE) gives one-way server push. WebSockets give two-way push, which matters because drivers send location updates too.
+- Socket.IO uses WebSocket transport when available and can fall back to HTTP long-polling. Our Node test clients force `transports: ['websocket']`; browsers negotiate automatically.
+- Socket.IO is not just a WebSocket wrapper: it provides auto-reconnect with backoff, event names and payloads, acknowledgement callbacks (request/response over sockets), rooms (server-side broadcast groups), middleware (`io.use`), and adapters (in-memory by default, Redis for multi-instance).
+- **Why Socket.IO over raw `ws`?** Rooms, acks, reconnect handling, and the Redis adapter are built in; the trade-off is a larger client bundle and a custom wire protocol instead of raw WebSocket frames. For a portfolio app focused on product features, the built-ins remove a lot of boilerplate.
+- Socket.IO is attached to the same `http.Server` as Express, so it shares the port (4000), TLS termination, and load balancer. CORS uses the same `CORS_ORIGINS` allowlist as Express.
+
+#### 8.2 Socket authentication
+
+**Simply:** When a client opens a socket, it must present the same Bearer access token it uses for REST. The server checks the token and loads the user before the connection is accepted.
+
+**In depth:**
+- The token is sent in the Socket.IO handshake: `io(url, { auth: { token } })`. Middleware (`io.use`) verifies it with `verifyAccessToken` and then reloads the user from MongoDB via `User.findById`, exactly like the HTTP `authenticate` middleware.
+- If verification fails, the middleware calls `next(error)` with `error.data = { code, message }`. The client receives `connect_error` with that data and never joins any room.
+- **Why reload the user?** A valid JWT can belong to a deleted account or carry a stale role. Reloading makes deletion immediate, just like HTTP.
+- **Why not cookies?** The SPA already holds the access token in memory and sends it via `auth`; the refresh cookie is path-scoped to `/api/v1/auth` and is not needed for socket auth. This also avoids CSRF concerns on the WebSocket handshake.
+- **Important limitation:** authentication happens at connect time only. If the access token expires or the user is demoted/deleted while a socket stays connected, the existing socket remains connected until it disconnects; only **new** events should re-check authorization where needed (for example, `location:update` queries the order and checks the driver each time). A production hardening step is to schedule a disconnect at token expiry and re-authenticate, or to re-check user state on sensitive events. This is an honest Day 3 gap; token TTL is 15 minutes, which bounds exposure.
+
+#### 8.3 Rooms, personal rooms, and targeted fan-out
+
+**Simply:** A room is a named group of sockets. Sending to a room delivers only to sockets in it. We give every user a personal room, give admins an `admins` room, and let authorized clients join an order room.
+
+**In depth:**
+- On connect, every socket joins `user:<userId>`; admins also join `admins`.
+- `order:subscribe` validates `orderId` with Zod and calls `getOrderForUser`, the same Day 2 service used by `GET /orders/:orderId`. Only the owner customer, the assigned driver, or an admin may join `order:<orderId>`. `order:unsubscribe` leaves the room.
+- Broadcasts target the union of relevant rooms:
+  - `order:updated` → `order:<id>`, `user:<customerId>`, `user:<driverId>` (when assigned), `admins`;
+  - `order:location` → `order:<id>`, `user:<customerId>`, `user:<driverId>`, `admins`.
+- Personal rooms mean a customer receives updates for their orders even if they never explicitly subscribed; the order room lets clients opt into a specific order (and lets admins watch one order without needing every admin to subscribe). Socket.IO de-duplicates sockets across rooms in a single `io.to(...).emit`, so no duplicate events.
+- **Why not broadcast to everyone and filter on the client?** That leaks other users' order data and wastes bandwidth. Authorization must be enforced server-side before data leaves the server.
+- **Trade-off:** room membership is stored in the Socket.IO adapter. With the default in-memory adapter it lives in one process; with multiple API instances, a socket on instance A is not in instance B's adapter. The Redis adapter (Day 4) broadcasts across instances.
+- A client that disconnects loses room memberships; on reconnect it is re-added to `user:<id>` and must send `order:subscribe` again for order rooms. The UI should re-fetch current state via REST after reconnect.
+
+#### 8.4 Decoupling REST and realtime with domain events
+
+**Simply:** Services don't know Socket.IO exists. After a successful database write, they emit an internal event ("order updated"). A listener in the realtime layer turns that into Socket.IO broadcasts.
+
+**In depth:**
+- `src/events/orderEvents.js` exports a Node `EventEmitter` and two event names: `order.updated` and `order.location`.
+- `order.service` emits after `create`, `assign`, `updateOrderStatus`, and `cancel` succeed, including the populated order. `location.service` emits after persisting a ping and snapshot.
+- `initSocketServer` registers listeners that compute target rooms and emit to clients; `closeSocketServer` removes those listeners so tests and shutdown do not leak them.
+- **Benefits:** REST controllers stay thin; services remain reusable and testable without sockets; adding another consumer (audit log, push notification, metrics) later is just another listener.
+- **Limits of a process-local EventEmitter:**
+  1. It only reaches sockets connected to the same process. Two API replicas need a cross-process bus (Redis Pub/Sub via the Socket.IO Redis adapter, or a message queue).
+  2. Delivery is synchronous and best-effort **after** the DB commit: if the process crashes between commit and emit, the database is correct but clients do not receive the event. That is at-most-once notification semantics.
+  3. A slow or throwing listener can affect the request because `emit` is synchronous; our listeners wrap broadcasts in `try/catch` and only enqueue socket writes, but production systems often move this to an outbox table or MongoDB change streams.
+- REST remains the source of truth: clients should treat `order:updated` / `order:location` as invalidation/updates and refetch on reconnect or suspicion of missed events.
+
+#### 8.5 GPS data modeling: GeoJSON, snapshots, history, TTL
+
+**Simply:** We store two things: every ping in a history collection, and only the newest position per driver in a small snapshot collection. Coordinates are stored as GeoJSON `[longitude, latitude]` so MongoDB can index them geographically.
+
+**In depth:**
+- **GeoJSON ordering:** GeoJSON coordinates are `[lng, lat]` (x before y). The API accepts `{ lat, lng }` because that is how mobile GPS APIs and developers speak, and the service converts to `{ type: 'Point', coordinates: [lng, lat] }`. A 2dsphere index on `location` supports `$near`/`$geoWithin` queries later (for example, "drivers near pickup").
+- **Why two collections?**
+  - `LocationPing` is append-only history: needed for an order's trail, auditing, ETA, and debugging. Queries on it use the `{ order, recordedAt }` index.
+  - `DriverLocation` is an upserted one-row-per-driver snapshot (`unique: driver`): the admin live map needs the latest position for every driver without running an expensive "latest per group" aggregation over history on every dashboard refresh.
+  - A single collection could do either job but makes one of the two queries slow at scale.
+- **TTL retention:** the TTL index on `recordedAt` deletes pings after `LOCATION_RETENTION_DAYS` (default 7). The TTL monitor runs about every 60 seconds, so deletion is eventually consistent — reads never rely on TTL for correctness. Snapshots are not TTL'd; they represent the last known position and are overwritten, so the collection stays bounded by driver count.
+- **Why not store pings inside the order document?** Unbounded arrays hit the 16 MB document limit, grow the hot order document on every ping, and make geospatial indexing awkward. Separate collections keep the order document small and the write path cheap.
+- **`recordedAt` is server time:** accepting client timestamps would allow backdating/spoofing and clock skew bugs. The trade-off is that server receive time differs slightly from device GPS time; if latency matters, store `deviceTimestamp` separately after validation.
+
+#### 8.6 GPS validation and the spoofing problem
+
+- Zod enforces `lat ∈ [-90, 90]`, `lng ∈ [-180, 180]`, `accuracyMeters ∈ [0, 5000]`, `heading ∈ [0, 360]`, `speedKph ∈ [0, 300]`, and `.strict()` rejects extra fields such as `recordedAt` or `orderId` typos.
+- Authorization layers:
+  - route/socket role check (driver only);
+  - assignment check: `order.driver` must equal the authenticated driver;
+  - status check: order must be in `assigned`, `picked_up`, or `in_transit`.
+- **What validation does not solve:** a driver can fake coordinates with a GPS-spoofing app, or send impossible jumps. Real systems add sanity checks (max plausible speed between consecutive pings, geofence checks at pickup/dropoff), device attestation, and anomaly detection. We record `accuracyMeters` so clients/ops can judge quality, but Day 3 does not reject jumps based on previous pings.
+- Wrong driver/tracking after delivery returns specific errors (`ORDER_ACCESS_DENIED`, `ORDER_NOT_TRACKABLE`) rather than silently ignoring data, which makes client bugs visible.
+
+#### 8.7 Socket acknowledgements and error handling
+
+**Simply:** Socket.IO lets a client attach a callback to an event and the server calls it with the result. We use `{ ok: true, data }` / `{ ok: false, error }` so clients can `await` a GPS upload and know whether it was persisted.
+
+**In depth:**
+- Without acks, a failed `location:update` would be invisible unless the server emitted a separate error event. Acks give request/response semantics over the socket while the server still pushes broadcasts separately.
+- Errors reuse the same `ApiError` codes/messages as REST, so client error handling is consistent. Zod errors are mapped to `VALIDATION_ERROR` with field details just like HTTP.
+- Unknown errors are logged server-side and acked with a generic `INTERNAL_SERVER_ERROR`; stack traces and database details never go to clients.
+- Ack callbacks are optional: handlers check `typeof ack === 'function'` so a client that fires-and-forgets does not crash the server.
+
+#### 8.8 Testing realtime code
+
+- Realtime tests start a real `http.Server` wrapping `app` and attach `initSocketServer`, listening on an ephemeral port (`0` → OS-assigned) so tests do not conflict with a running dev server on 4000.
+- `socket.io-client` connects with real JWTs and websocket transport; tests await acks and events with timeouts, and assert negative cases with an `expectNoEvent` helper.
+- REST actions are performed with Supertest against the same app/DB, and assertions cover the full path: REST write → domain event → Socket.IO broadcast → client event, as well as socket event → DB persistence → REST read.
+- Tests use real MongoDB and rebuild indexes so TTL/2dsphere/unique index creation is exercised. Sockets are disconnected and `closeSocketServer` removes event listeners after the suite.
+
+### 9. Likely interview questions with strong sample answers
+
+#### Q1. How does a driver's location reach a customer's screen?
+
+**Sample answer:**
+
+"The driver's app emits a `location:update` Socket.IO event with the order id and GPS reading, or posts the same payload to `POST /orders/:id/location`. The Socket.IO handler validates the payload with Zod and calls `recordDriverLocation`, the same service used by the REST endpoint. The service checks that the caller is the assigned driver and that the order is `assigned`, `picked_up`, or `in_transit`. It inserts a `LocationPing` for history, upserts a `DriverLocation` snapshot keyed by driver for the admin map, then emits a process-local `order.location` domain event. The realtime layer forwards that as an `order:location` event to the order room, the customer's personal room, the driver's room, and the admins room. The customer's subscribed socket receives the coordinates immediately. REST `GET /orders/:id/location` returns the latest persisted reading, so a client that reconnects or misses an event can resync."
+
+#### Q2. How do you authenticate Socket.IO connections? What happens when the token expires while connected?
+
+**Sample answer:**
+
+"The client passes the access JWT in the Socket.IO handshake `auth.token` (or an `Authorization: Bearer` header for non-browser clients). A handshake middleware verifies signature, expiry, issuer, audience, and token type using the same `verifyAccessToken` as REST, then reloads the user from MongoDB so deleted accounts are rejected. On failure we call `next(error)` with `error.data = { code, message }`, and the client gets `connect_error` with `UNAUTHORIZED`, `ACCESS_TOKEN_EXPIRED`, or `INVALID_ACCESS_TOKEN`. Authentication is checked at connect time; if the 15-minute access token expires or the user is demoted while the socket stays open, the existing socket is not automatically disconnected in Day 3. Sensitive events still check the database state — `location:update` re-checks the order assignment and the user's current role — but the proper production hardening is to schedule a disconnect at token expiry, force re-authentication, or re-validate per event. The short access-token TTL bounds the exposure."
+
+#### Q3. How do you stop customer A from receiving customer B's order updates?
+
+**Sample answer:**
+
+"Authorization is enforced server-side before any data is broadcast. Every socket joins only its own personal room `user:<userId>` on connect, and the server only sends an order event to rooms for that order's customer, assigned driver, the order room, and admins. To join an order room explicitly, a client calls `order:subscribe`, which validates the order id and calls the same `getOrderForUser` authorization service as the REST endpoint: the owner customer, the assigned driver, or an admin. Anyone else gets `ORDER_ACCESS_DENIED` in the ack and never joins the room. We never broadcast order data to a global room and filter on the client, because that would leak data. Tests connect an unrelated customer socket and assert they receive no `order:updated` or `order:location` events."
+
+#### Q4. Why Socket.IO instead of plain WebSockets or polling? Why rooms?
+
+**Sample answer:**
+
+"Polling means the customer's app repeatedly asks for updates, adding latency and load. Server-Sent Events gives one-way push; raw WebSockets are two-way but leave reconnection, rooms, and request/response semantics to you. Socket.IO gives WebSocket transport with fallback, automatic reconnection, event acknowledgements, middleware auth, and rooms out of the box, plus a Redis adapter for multi-instance scaling. The cost is a bigger client bundle and a custom protocol. Rooms let the server do targeted fan-out: personal `user:<id>` rooms, an `admins` room, and per-order rooms joined only after an authorization check. Socket.IO de-duplicates a socket that is in multiple target rooms for the same emit, so the customer gets one event even if they are in both their personal room and the order room."
+
+#### Q5. Why two collections for locations? Why GeoJSON and TTL?
+
+**Sample answer:**
+
+"`LocationPing` is append-only history for an order's trail, queried by `{ order, recordedAt }`; it uses GeoJSON Point with a 2dsphere index for future proximity queries and a TTL index on `recordedAt` to delete pings after `LOCATION_RETENTION_DAYS`. `DriverLocation` is a one-document-per-driver snapshot upserted on every ping, with a unique index on driver. The admin live map needs the latest position of every driver; doing that from history would require a latest-per-group aggregation on every dashboard refresh, while the snapshot is an indexed query returning at most the number of drivers. Storing pings inside the order document would grow the hot order document unbounded and risk the 16 MB document limit. The trade-off is two writes per ping and a second collection to keep in sync — both happen in the same service call, and the snapshot is derived data that can be rebuilt from history."
+
+#### Q6. How do REST and realtime stay in sync? What are the failure modes?
+
+**Sample answer:**
+
+"The services own the business logic and emit process-local domain events after successful writes. The Socket.IO layer subscribes and broadcasts to rooms; services have no dependency on Socket.IO. That keeps controllers thin and lets other consumers listen later. The failure modes are honest: a process-local EventEmitter only reaches sockets on the same instance, so multiple instances need a Redis adapter or message broker; and emission happens after the database commit, so a crash in between means the write succeeded but clients did not get the push — at-most-once notification delivery. Clients resync via REST on reconnect because REST is the source of truth. A stronger production design would use a transactional outbox or MongoDB change streams feeding a broker for at-least-once delivery with deduplication. Also, a listener must not throw into the request path, so broadcasts are wrapped in try/catch."
+
+#### Q7. What changes with multiple API instances?
+
+**Sample answer:**
+
+"HTTP and WebSocket authentication remain stateless because every instance shares the JWT secret and MongoDB. The problem is the Socket.IO in-memory adapter: a socket connected to instance A is not visible to instance B, so an order update written through instance B would never reach A's customer sockets. The fix is the `@socket.io/redis-adapter`, which publishes broadcasts over Redis Pub/Sub to every instance so rooms work cluster-wide. We already run Redis in Compose for this. If long-polling transport is enabled, sticky sessions are also needed so a client's polling requests hit the same instance; WebSocket-only avoids that but loses fallback. For very large fan-out I would also consider a dedicated message broker and backplane, plus rate limiting GPS writes per driver so one device cannot flood the system."
+
+#### Q8. What are the limits of GPS validation and how would you harden it?
+
+**Sample answer:**
+
+"Zod checks coordinate ranges, accuracy, heading, speed, and rejects unknown fields including client timestamps; the service checks the driver role, order assignment, and active status. That stops malformed or unauthorized updates, but not a driver spoofing GPS or reporting impossible jumps. Hardening would include plausibility checks between consecutive pings — distance divided by elapsed time must be below a maximum speed — geofence checks that the driver is near the pickup/dropoff at the right transitions, device attestation, and anomaly detection on the backend. I store `accuracyMeters` so clients and ops can judge quality, and `recordedAt` is server-generated to prevent backdating. I would also throttle pings per driver, for example accept at most one ping per second and store only meaningful movement, to reduce write load and battery drain."
+
+#### Q9. How do you test realtime features reliably?
+
+**Sample answer:**
+
+"I spin up the real Express app on a real `http.Server` with Socket.IO attached on port 0, so the OS picks a free port and tests do not clash with a dev server. Tests use `socket.io-client` with real JWTs and websocket transport. Every await has a timeout; positive assertions wait for the specific event after registering the listener, and negative assertions use a short timeout to confirm no event arrived for an unrelated user. REST actions go through Supertest against the same DB and module graph, so the test exercises the real path: REST write, domain event, Socket.IO fan-out, client receipt, and persistence verified through both MongoDB models and REST endpoints. I clean up sockets, remove event listeners in `closeSocketServer`, and clear the test DB after each test."
+
+### 10. Trade-offs and "why I chose X over Y" (Day 3)
+
+| Decision | Chose | Alternative | Why | What I give up |
+|---|---|---|---|---|
+| Realtime transport | Socket.IO | Raw WebSocket, SSE, polling | Auth middleware, rooms, acks, reconnect, Redis adapter built in | Larger client bundle; custom protocol |
+| Socket auth token location | Handshake `auth.token` / Bearer header | Cookie | SPA keeps access token in memory; avoids CSRF on handshake | Token must be re-supplied on reconnect |
+| Socket auth timing | Verify at connect + reload user | Trust JWT until disconnect | Deleted users blocked; matches HTTP reload behavior | Existing sockets survive token expiry/role change |
+| Fan-out model | Personal rooms + `admins` + opt-in order rooms | Order rooms only, or global room | Relevant users get events without manual subscription; no data leaks | Multiple room emits; rejoin needed after reconnect |
+| REST↔realtime coupling | Process-local EventEmitter | Direct emit in controllers, message broker | Services stay framework-free and testable; simple | Single-instance only; at-most-once after commit |
+| Latest location storage | Upserted `DriverLocation` snapshot | Aggregate history on every map refresh | O(1) per-driver map query; bounded collection | Extra write per ping; must stay in sync with history |
+| History storage | Separate `LocationPing` collection | Embedded array in Order | Avoids 16 MB limit and hot-order growth; supports geo/TTL indexes | Two collections to manage |
+| Coordinates | GeoJSON `[lng, lat]` in DB, `{lat, lng}` in API | Plain lat/lng fields | Ready for 2dsphere/geospatial features; API stays ergonomic | Conversion layer; risk of lng/lat mix-ups |
+| Ping timestamp | Server-generated `recordedAt` | Client timestamp | Prevents spoofing/backdating and clock skew bugs | Slightly different from device GPS time |
+| Retention | TTL index, 7 days default | Keep forever / no TTL | Keeps collection bounded automatically | Eventually consistent deletion (~60s monitor); not suitable for long-term audit |
+| Location write paths | REST + socket share one service | Socket-only | Works when socket is down; one business logic path | Two entry points to test/secure |
+| GPS validation | Range + role + assignment + status | Add jump/geofence checks now | Covers malformed/unauthorized input without speculative complexity | GPS spoofing and impossible jumps not caught yet |
+| Redis | Not wired yet on Day 3 (wired on Day 4) | Add adapter/cache on Day 3 | Keeps Day 3 focused on core realtime flow; tests stay MongoDB-only | Single-instance realtime until Day 4 |
+
+### 11. Scaling and failure scenarios (Day 3 scope)
+
+#### High-frequency GPS updates
+
+- A naive 1 Hz ping per active driver is 86,400 writes/driver/day. With many drivers this dominates write load. Mitigations: throttle client sends (for example, every 3–5 seconds or on significant movement), server-side per-driver rate limits (Day 4 with Redis), batching, and ignoring pings that barely moved.
+- Each ping currently performs two writes (`LocationPing.create` + `DriverLocation` upsert). At scale, the snapshot could live in Redis (`GEOADD`/hash with TTL) and history could be sampled or written asynchronously via a queue.
+- Indexes on `locationpings` add write cost; monitor index usage and drop unused ones. The TTL monitor deletes in batches roughly every 60 seconds, which is fine for retention but not a real-time cleanup guarantee.
+
+#### Missed events and reconnect storms
+
+- `order:updated` / `order:location` are best-effort. If a client disconnects, it misses events; on reconnect it rejoins `user:<id>` but must re-subscribe to order rooms and re-fetch via REST.
+- A large number of clients reconnecting at once (API restart or network blip) creates a connection storm. Socket.IO's reconnection backoff helps slightly; jittered backoff and connection rate limiting at the proxy/Redis layer help more.
+- If realtime delivery must be reliable, add an outbox/change stream and per-order sequence numbers so clients can detect gaps and request missing state.
+
+#### Multiple instances
+
+- In-memory adapter limits broadcasts to one process. Day 4 adds the Socket.IO Redis adapter so `io.to(room).emit` publishes through Redis Pub/Sub to every instance. Clients using long-polling need sticky sessions; websocket-only does not, but loses the fallback transport.
+- Room state lives in each instance/adapter; no shared mutable state in application memory besides the event bus listeners.
+- Redis unavailability: with the Redis adapter, broadcasts fail or degrade; decide whether to fail closed (reject socket connections) or continue with local-only delivery. This is a Day 4 design decision.
+
+#### Failure modes
+
+- **MongoDB down:** location updates fail validation/authorization/persistence before any broadcast; clients get `500`/socket error. No partial state because ping creation happens before the snapshot upsert; if the snapshot upsert fails after the ping insert, history has one extra ping and the snapshot is stale until the next ping. A transaction or idempotent repair job could tighten this.
+- **Crash after DB write, before broadcast:** clients miss the push but REST still has the truth. Clients that poll/refetch on focus or reconnect recover.
+- **Token expires or role changes while connected:** the socket's `user` object is loaded at handshake, so an existing socket stays connected and a demoted driver's socket can still pass the role check in `recordDriverLocation` until it disconnects. The order assignment and status checks are read fresh from MongoDB on every ping. Day 4 hardening should disconnect sockets at token expiry or reload the user per sensitive event.
+- **Driver goes offline mid-delivery:** last known location remains in `DriverLocation` with an `updatedAt` timestamp; clients can show "last seen X seconds ago" and ops can decide to reassign. No automatic stale-location alarm yet.
+- **GPS spoofing:** discussed above; range/role/assignment checks are present, behavioral anomaly detection is future work.
+
+### 12. Day 3 checklist
+
+- [x] `socket.io` dependency + `socket.io-client` dev dependency installed
+- [x] Socket.IO server attached to the same HTTP server/port, CORS allowlist applied
+- [x] JWT handshake authentication with user reload and structured `connect_error` codes
+- [x] Personal user rooms, `admins` room, authorized `order:subscribe`/`order:unsubscribe`
+- [x] Domain event bus forwarding order lifecycle updates as `order:updated`
+- [x] `LocationPing` model with GeoJSON, 2dsphere index, and TTL retention
+- [x] `DriverLocation` latest-snapshot model with unique driver index
+- [x] `location:update` socket event + REST `POST /orders/:orderId/location` sharing one service
+- [x] `order:location` broadcasts to order/customer/driver/admin rooms
+- [x] REST latest location, history, and admin driver-locations live map
+- [x] Strict validation and consistent error codes for new payloads
+- [x] `LOCATION_RETENTION_DAYS` added to env schema, `.env.example`, and Compose
+- [x] 7 new realtime/tracking tests; full suite **5 suites / 42 tests passing**
+- [x] Live smoke test: real server, Socket.IO handshake, subscribe, broadcast, REST read
+- [x] `INTERVIEW_GUIDE.md` Day 3 section: architecture, protocol, API, concepts, Q&A, trade-offs, scaling
+
+**Day 3 complete.** Day 4 (Redis integration, rate limiting, caching, and notifications) is implemented in the section below. The next unstarted milestone is Day 5 — frontend apps, maps, CI/CD, and deployment.
+
+---
+
+## Day 4 — Redis, rate limiting, caching, and notifications
+
+### 1. What was built
+
+- **Optional Redis connection** (`src/config/redis.js`):
+  - `REDIS_URL` enables Redis; `REDIS_REQUIRED=false` (default) lets the API start with in-memory fallbacks if Redis is down, while `REDIS_REQUIRED=true` fails startup instead.
+  - Short startup connect timeout (`REDIS_CONNECT_TIMEOUT_MS`) avoids hanging when Redis is unreachable.
+  - `GET /api/v1/health` now reports `redis: "disabled" | "connecting" | "ready" | "unavailable" | ...`.
+  - Graceful shutdown closes the primary client after the HTTP/Socket.IO servers.
+- **Socket.IO Redis adapter**:
+  - `@socket.io/redis-adapter` is attached in `src/realtime/socket.js` using two duplicated clients (pub/sub) connected to the shared Redis server.
+  - Room broadcasts (`order:updated`, `order:location`, `notification:new`) now cross API instance boundaries through Redis Pub/Sub.
+  - `initSocketServer` is async and cleans up adapter clients in `closeSocketServer`.
+  - Domain events stay process-local by design: the instance handling a write creates notifications once, then its adapter forwards the resulting room broadcasts to every instance.
+- **Rate limiting**:
+  - Shared fixed-window counter store in `src/services/rateLimit.service.js`: Redis uses one atomic Lua script (`INCR` + first-hit `PEXPIRE` + `PTTL`); in-memory `Map` fallback has the same contract.
+  - `src/middleware/rateLimit.middleware.js` emits standard `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` headers and `Retry-After` on rejection.
+  - Auth limiter (`AUTH_RATE_LIMIT_WINDOW_SECONDS=60`, `AUTH_RATE_LIMIT_MAX=20`): `/auth/register`, `/auth/login`, `/auth/refresh`, keyed by client IP.
+  - Location limiter (`LOCATION_RATE_LIMIT_WINDOW_SECONDS=60`, `LOCATION_RATE_LIMIT_MAX=120`): keyed by driver id and shared by `POST /orders/:orderId/location` and the socket `location:update` handler, so alternating transports cannot double the budget.
+  - Rejections use the standard error shape with HTTP `429` and code `TOO_MANY_REQUESTS`.
+  - `TRUST_PROXY=true` enables Express `trust proxy` so rate limiting keys on the real client IP behind a trusted reverse proxy.
+- **Cache-aside layer** (`src/services/cache.service.js`):
+  - JSON get/set/delete/prefix-delete with Redis `EX` TTLs and an in-memory fallback; keys are namespaced `livetrack:<NODE_ENV>:cache:*`.
+  - Order detail cache (`ORDER_CACHE_TTL_SECONDS=30`): `GET /orders/:orderId` and internal reads share the payload cache, but authorization is always re-checked against the cached payload for the requesting user.
+  - Cache invalidation is explicit and awaited after writes: assign/status/cancel delete `order:detail:<orderId>`.
+  - Latest-location cache (`LOCATION_CACHE_TTL_SECONDS=5`): `GET /orders/:orderId/location` is cached; every recorded ping deletes `order:latest-location:<orderId>`.
+  - Cache failures are logged and fall back to memory/DB; a cache outage never fails a request.
+- **Persistent in-app notifications**:
+  - `Notification` model with `user`, `type` (`order_assigned`, `order_status_changed`, `order_cancelled`), `title`, `message`, `data { orderId, orderNumber, status }`, `readAt`, timestamps.
+  - Indexes for inbox listing and unread counts; TTL index on `createdAt` removes notifications after `NOTIFICATION_RETENTION_DAYS=30`.
+  - `src/services/notification.service.js` subscribes to order lifecycle events in `app.js` and creates notifications for the customer and/or assigned driver, excluding the actor who performed the action.
+  - After insert, notifications are broadcast as `notification:new` to the recipient's `user:<id>` room (through the Redis adapter when enabled).
+  - REST endpoints:
+    - `GET /api/v1/notifications?unread=true|false&page=&limit=` — newest first, `meta` includes `total`, `totalPages`, `unreadCount`.
+    - `PATCH /api/v1/notifications/:notificationId/read` — ownership-checked, idempotent.
+    - `PATCH /api/v1/notifications/read-all` — marks all unread notifications for the user.
+- **Live Redis verification script** (`scripts/verifyRedis.js`, `npm run verify:redis`) boots two API processes against the same MongoDB and Redis and verifies cross-instance notification/location delivery, shared cache invalidation, and shared location rate-limit counters. It requires a running Redis/MongoDB and a database name ending in `_verify`.
+- **Tests:** 8 new tests (3 rate limiting, 2 notification REST, 2 cache-aside, 1 socket notification push), full suite **8 suites / 50 tests passing** with MongoDB only (Redis fallback paths).
+
+### 2. New/changed environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `REDIS_URL` | unset | Enables Redis. Leave blank for in-memory fallbacks; Compose sets `redis://redis:6379`. |
+| `REDIS_REQUIRED` | `false` | Fail startup when Redis is configured but unreachable. |
+| `REDIS_CONNECT_TIMEOUT_MS` | `3000` | Startup connect timeout. |
+| `AUTH_RATE_LIMIT_WINDOW_SECONDS` / `AUTH_RATE_LIMIT_MAX` | `60` / `20` | Credential endpoint limit per IP. |
+| `LOCATION_RATE_LIMIT_WINDOW_SECONDS` / `LOCATION_RATE_LIMIT_MAX` | `60` / `120` | GPS update limit per driver across REST and Socket.IO. |
+| `ORDER_CACHE_TTL_SECONDS` | `30` | Order detail cache TTL (0 disables writes). |
+| `LOCATION_CACHE_TTL_SECONDS` | `5` | Latest-location cache TTL (0 disables writes). |
+| `NOTIFICATION_RETENTION_DAYS` | `30` | TTL retention for notifications. |
+| `TRUST_PROXY` | `false` | Trust one reverse-proxy hop for client IP. |
+
+### 3. How to run and verify
+
+```bash
+# Tests need only MongoDB; Redis is intentionally disabled by default in tests.
+npm test
+
+# Optional: run Redis locally and verify the real Redis paths end-to-end
+docker compose up -d redis
+npm run verify:redis
+
+# Fail startup if Redis is down (production-like behaviour)
+REDIS_REQUIRED=true REDIS_URL=redis://127.0.0.1:6379 npm start
+```
+
+When Redis is not running and `REDIS_REQUIRED=false` (default), the API starts with logs explaining that rate limits and cache use in-memory fallbacks. `verify:redis` accepts `VERIFY_REDIS_URL`, `VERIFY_MONGO_URI` (must end in `_verify`), `VERIFY_PORT_A`, and `VERIFY_PORT_B`.
+
+### 4. Architecture
+
+```mermaid
+flowchart LR
+    subgraph API1["API instance A"]
+        REST1["Express REST"]
+        IO1["Socket.IO + Redis adapter"]
+        CACHE1["cache.service"]
+        LIMIT1["rateLimit.service"]
+        NOTIF1["notification.service"]
+    end
+    subgraph API2["API instance B"]
+        REST2["Express REST"]
+        IO2["Socket.IO + Redis adapter"]
+        CACHE2["cache.service"]
+        LIMIT2["rateLimit.service"]
+        NOTIF2["notification.service"]
+    end
+    subgraph Data["Shared state"]
+        Mongo[("MongoDB: orders, pings, notifications")]
+        Redis[("Redis: pub/sub, counters, cache")]
+    end
+    REST1 --> Mongo
+    REST2 --> Mongo
+    REST1 --> CACHE1 --> Redis
+    REST2 --> CACHE2 --> Redis
+    REST1 --> LIMIT1 --> Redis
+    REST2 --> LIMIT2 --> Redis
+    NOTIF1 --> Mongo
+    NOTIF2 --> Mongo
+    IO1 <-->|"Pub/Sub channels"| Redis
+    IO2 <-->|"Pub/Sub channels"| Redis
+    NOTIF1 --> IO1
+    NOTIF2 --> IO2
+```
+
+**Cross-instance flow for one GPS ping:**
+
+1. Driver socket is connected to API B; customer socket is connected to API A.
+2. Driver emits `location:update` to B.
+3. B returns a Socket.IO ack after the location service writes `LocationPing` and upserts `DriverLocation` in MongoDB.
+4. B invalidates the shared latest-location cache key in Redis, then emits the process-local `order.location` domain event.
+5. B's Socket.IO listener calls `io.to([...rooms]).emit('order:location', location)`.
+6. The Redis adapter publishes the packet on Redis Pub/Sub; A receives it and delivers it to the customer socket in `user:<customerId>` / `order:<orderId>`.
+7. When A next reads the latest location, the cache key is gone, so it reads fresh data from MongoDB and caches it again.
+
+**Notification flow:**
+
+1. Assign/status/cancel write succeeds on API B and emits `order.updated` with `actorId`.
+2. B's notification listener builds recipient rows (customer, driver; never the actor) and inserts them in MongoDB (`Notification`).
+3. B emits `notification.created`; its socket listener broadcasts `notification:new` to each recipient's personal room; the Redis adapter reaches sockets on all instances.
+4. If delivery is missed, the user still has the notification in `GET /notifications` and can mark it read later.
+
+### 5. Concepts in plain language, then depth
+
+#### 5.1 Why Redis exists in this architecture
+
+**Plain:** Redis is a fast shared key-value store reachable by every API process. A process's local memory cannot be seen by other processes, so anything that must be consistent across instances — Socket.IO room broadcasts, rate-limit counters, cached order payloads — lives in Redis.
+
+**Deeper:** With multiple API replicas, a Socket.IO socket lives on exactly one instance. The in-memory adapter only knows that instance's sockets. The Redis adapter publishes broadcast packets to Redis Pub/Sub; every instance's subscriber receives them and forwards to local sockets in matching rooms. Rate-limit counters need atomic increment + expiry across processes: a single Lua script executes atomically inside Redis, preventing two requests from both observing "first hit" and racing on TTL setup. Cache keys are shared so an invalidation from instance B is visible immediately to reads on instance A. Redis is not the source of truth: MongoDB remains authoritative, and every Redis-backed feature has a fallback or TTL so stale/lost state self-heals.
+
+#### 5.2 Fixed-window rate limiting and its limits
+
+**Plain:** For each key (for example, `auth:<ip>`), count requests in a time window. If the count exceeds the limit, return `429` with `Retry-After`. The count resets when the window expires.
+
+**Deeper:** Fixed-window is simple and O(1) memory per key, but it allows a burst at a window boundary (up to 2× the limit if requests land at the end of one window and the start of the next). A sliding-window log or token bucket smooths bursts at the cost of more memory/Lua work. Keys include the endpoint family (`auth`, `location`) and identity (IP or driver id), and `NODE_ENV` so environments sharing Redis do not interfere. If Redis fails, the service logs and falls back to a process-local counter; that keeps availability but weakens global guarantees during the outage — a deliberate fail-open choice. `REDIS_REQUIRED=true` is the fail-closed option for deployments that prefer rejecting traffic over losing rate-limit guarantees. For GPS, REST and socket handlers call the same `consumeLocationRateLimit` key so switching transports cannot bypass the budget. The socket handler validates the payload first, so malformed packets do not consume the budget.
+
+#### 5.3 Cache-aside, invalidation, and authorization
+
+**Plain:** On a read, check the cache first; if missing, read MongoDB and store the result with a short TTL. On writes, delete the affected keys. Because cached order data is shared across users, authorization must run on every read, including cache hits.
+
+**Deeper:** Cache-aside is easy to reason about and tolerant of cache outages. The risks are stale reads and cross-user leakage. We handle leakage by caching the serialized order with populated customer/driver ids and running `assertCanViewOrder` on the payload for the requester before returning it; an unauthorized user still receives `403`. We handle freshness with explicit invalidation after service mutations plus short TTLs (5s for latest location, 30s for order detail) as a backstop. Invalidation is awaited before the service returns, so a client's next read does not race with stale cache in the common case. Across instances, the delete goes to shared Redis, which is what allows instance B's write to invalidate instance A's cached read. A cache stampede (many simultaneous misses on a hot key) is not mitigated yet; production could use a per-key lock or probabilistic early expiration. Cache failures are best-effort and never block the DB path.
+
+#### 5.4 Notifications: durable inbox vs realtime push
+
+**Plain:** The DB row is the durable notification; the socket event is a best-effort live hint. If the socket event is missed, the notification still appears in the REST inbox.
+
+**Deeper:** Order lifecycle events are emitted after the database write. The notification listener runs asynchronously (EventEmitter does not await listeners); tests poll for persisted rows to avoid races, and clients treat REST as the source of truth. Notifications are excluded for the actor who triggered the event (a driver is not told "you picked up your own order"). The TTL index bounds growth. Delivery is at-most-once for the live push; an outbox or change stream feeding a queue would give at-least-once delivery with deduplication. One subtlety with multiple instances: domain events are process-local, so only the instance handling the write inserts notifications; the Socket.IO Redis adapter then fans out the `notification:new` event to the user's socket wherever it is connected. If two instances handled the same write through a retry, idempotency is not yet implemented, so a retried POST could create duplicate notifications.
+
+#### 5.5 Graceful Redis degradation vs fail-closed
+
+- **Fallback (default):** If Redis is unreachable at startup and `REDIS_REQUIRED=false`, the server logs a warning, uses in-memory cache/rate-limit fallbacks, and runs without the Redis adapter (single-instance realtime only). Requests continue to work but limits/caches are per-process and cross-instance broadcasts stop.
+- **Fail-closed:** `REDIS_REQUIRED=true` makes startup fail if Redis is unavailable, and `attachRedisAdapter` rethrows if the adapter cannot connect. Use this when correctness of multi-instance delivery/limits matters more than availability.
+- **Runtime failure:** if Redis goes down after startup, `getRedisClient()` returns `null` once the client is no longer ready; cache/limit services fall back to memory. Existing adapter clients attempt reconnection; Socket.IO broadcasts may be local-only until Redis recovers. This is a practical degradation strategy for a portfolio app, but production should add health alerts and metrics.
+
+### 6. Interview questions and sample answers (Day 4)
+
+#### Q1. Why use Redis with Socket.IO? How does the adapter work?
+
+**Sample answer:**
+
+"By default Socket.IO has an in-memory adapter: rooms and sockets exist only in one Node process. Behind a load balancer, a customer's socket may be on instance A while the driver's GPS update is handled by instance B, so B's `io.to(room).emit` would never reach A. `@socket.io/redis-adapter` gives each instance pub/sub clients; when B emits to a room, the packet is published to Redis, every instance's subscriber receives it, and each instance delivers to its local sockets in that room. We attach the adapter at startup with duplicated Redis clients and close them on shutdown. Our domain event bus remains local because we want exactly the instance that handled the write to create notification rows; only the broadcast layer is distributed. For long-polling clients, we'd also need sticky sessions, while websocket-only clients avoid that. We verified cross-instance delivery by booting two API processes and checking that a notification created on B reaches a customer socket on A and a GPS update from a driver on B reaches the customer on A."
+
+#### Q2. Why atomic Lua for rate limiting? What happens if Redis is down?
+
+**Sample answer:**
+
+"The naive approach is `INCR key`, then if the result is 1 call `EXPIRE key`. That has a crash window where the key exists without a TTL and the client stays blocked until manual deletion. A small Lua script runs atomically inside Redis: increment, set the PEXPIRE only on the first hit, and return the count plus remaining TTL. In Node we key by endpoint family and identity: IP for auth, driver id for GPS, with the same location key shared by REST and Socket.IO so a client cannot dodge the limit by switching transports. If Redis fails, the counter service catches the error and uses an in-memory fallback so the API stays available, though limits become per-instance during the outage. If a deployment requires strict global limits, `REDIS_REQUIRED=true` fails startup without Redis. We also emit standard `RateLimit-*` and `Retry-After` headers and use the same 429 error envelope as the rest of the API."
+
+#### Q3. How do you cache safely without leaking data or serving stale data forever?
+
+**Sample answer:**
+
+"I cache the serialized order by id and the latest location by order id. Caching order details is tempting to return without checks, but an order is visible only to its customer, assigned driver, and admins, so on every cache hit I run the same access check against the cached payload's customer and driver ids. For freshness, service writes await deletion of the affected keys before returning, and every cached value has a short TTL as a backstop — 30 seconds for order detail and 5 seconds for latest location. Because the cache lives in Redis, a write handled by instance A deletes the key that instance B might serve. Cache errors are logged and fall back to the DB; caching is never allowed to make a request fail. I test cache hits by mutating MongoDB directly, verify the cached response is still served, then do a real service write and verify the next read is fresh."
+
+#### Q4. How are notifications generated and delivered? Why persist them?
+
+**Sample answer:**
+
+"Order lifecycle events emit after successful writes with the actor id. A notification consumer registered at app startup converts assign/status/cancel events into rows for the customer and/or assigned driver, excluding the actor who caused the change. Rows are persisted in MongoDB with indexes for the inbox and unread counts and a TTL for retention. After insertion, the socket layer emits `notification:new` to each recipient's `user:<id>` room, which works across instances through the Redis adapter. The push is best-effort; the persisted inbox is the source of truth, so a user who was offline can fetch `GET /notifications` and mark items read via the REST endpoints. Marking read is idempotent and ownership-checked, returning 404 for someone else's notification rather than leaking its existence. Production hardening would use an outbox or change stream for at-least-once delivery and deduplication."
+
+#### Q5. Why keep domain events process-local if you already have Redis?
+
+**Sample answer:**
+
+"Redis Pub/Sub is great for fan-out of already-decided broadcast packets, but if I published domain events to Redis and every instance consumed them, every instance would create duplicate notification rows for the same order write. Keeping the domain event local means only the instance handling the write performs side effects once; the adapter then distributes the resulting room-targeted socket broadcasts to all instances. If I later need cross-instance side effects, I would publish to a queue with a consumer group or use a transactional outbox with idempotency keys, not naive Pub/Sub fan-out. This separation also keeps services independent of Socket.IO and easy to test."
+
+#### Q6. What remaining gaps does Day 4 leave?
+
+**Sample answer:**
+
+"The main gaps are: socket sessions are still loaded at handshake, so token expiry or role change while connected is not enforced until reconnect; GPS plausibility/geofence checks are still range/role/status validation only; rate limiting uses fixed windows and has no global API limiter yet; notifications can duplicate on retried writes and pushes are at-most-once; cache invalidation is explicit rather than event-driven across all future write paths; and Redis runtime outages degrade to per-instance behavior. I'd prioritize socket token expiry/user reload, idempotency keys, GPS plausibility checks, and Redis health metrics next."
+
+### 7. Trade-offs and "why I chose X over Y" (Day 4)
+
+| Decision | Chose | Alternative | Why | What I give up |
+|---|---|---|---|---|
+| Redis availability | Optional with memory fallback (`REDIS_REQUIRED=false`) | Mandatory Redis | Local dev and tests need only MongoDB; app degrades gracefully | Per-instance cache/limits and no cross-instance broadcasts during Redis outage |
+| Rate limit store | Custom Redis Lua fixed window | `express-rate-limit` / token bucket | No extra dependency; atomic TTL; same store for REST and socket | Fixed-window burst edge; no distributed sliding window yet |
+| Rate limit scope | Auth per IP, GPS per driver | Global API limiter only | Targets credential brute force and GPS flooding most directly | Other endpoints are not globally throttled yet |
+| GPS limit integration | Shared key across REST + socket | Separate limits per transport | Prevents bypass by switching transports | One extra Redis call per GPS event |
+| Cache contents | Order detail + latest location | No cache / user lookup cache | Demonstrates invalidation and shared cache on hot reads | Invalidation paths must stay in sync; cache stampede unhandled |
+| Order cache auth | Re-check authorization on every hit | Cache per-user responses | Avoids stale permission leakage and key explosion | Small authorization cost per read |
+| Cache failure mode | Fail open to DB/memory | Fail request | Availability; DB remains source of truth | Slightly stale/less consistent during Redis issues |
+| Socket distribution | `@socket.io/redis-adapter` | Custom Pub/Sub fan-out | Battle-tested room semantics; built-in remote rooms/acks | Redis Pub/Sub is at-most-once; extra Redis connections |
+| Domain events | Process-local EventEmitter | Publish all events on Redis | Side effects (notifications) happen once per write | Cross-instance side effects need a queue/outbox later |
+| Notifications storage | MongoDB collection + TTL | Redis list / no persistence | Durable inbox, ownership checks, survives restart; TTL bounds growth | Extra collection/indices and write per event |
+| Notification delivery | Best-effort socket push + REST inbox | Guaranteed push only | Simple, testable; inbox recovers missed pushes | At-most-once push; no dedupe on retried writes yet |
+| Trust proxy | Opt-in `TRUST_PROXY=false` default | Trust all `X-Forwarded-For` | Prevents IP spoofing bypassing rate limits when directly exposed | Must be enabled correctly behind a proxy |
+
+### 8. Scaling and failure scenarios (Day 4 scope)
+
+- **Rate-limit hot key:** one Redis key per IP/driver is fine at portfolio scale; a DDoS with many IPs creates many keys (memory pressure) and calls Redis on every auth/GPS request. Mitigations: proxy/L3 rate limiting, Redis Cluster/sentinel, token buckets for smoother behavior, and keeping the auth limiter ahead of bcrypt.
+- **Redis outage at startup:** with `REDIS_REQUIRED=false`, the app starts in-memory; with `true`, startup fails fast. At runtime, cache/rate-limit services fall back to memory while the adapter's pub/sub clients try to reconnect; cross-instance realtime degrades to local-only. Add alerting on `/health` `redis` status and adapter errors.
+- **Redis outage during a write:** order writes still succeed in MongoDB; the adapter broadcast may be lost and notifications still persist in MongoDB once the local listener runs. Clients resync via REST.
+- **Cache stampede / stale cache:** short TTLs bound staleness; a missed invalidation path is fixed by event-driven invalidation or versioned keys. Stampede mitigation is future work (per-key mutex or probabilistic early expiry).
+- **Notification duplication/loss:** a retried write can create duplicate notifications; an event emitted after commit but before notification insert can be lost if the process crashes. Use idempotency keys and an outbox/change stream for production guarantees.
+- **Socket token expiry/role change:** sockets still hold the handshake user; next hardening is a token-expiry timer to disconnect, or reloading the user on sensitive socket events.
+- **Two-instance verification:** `npm run verify:redis` starts two API processes against one MongoDB and Redis and asserts cross-instance notification delivery, cross-instance `order:location`, shared cache invalidation, and shared location rate limiting (third ping accepted, fourth returns 429). This caught the difference between a process-local smoke test and a true multi-instance check.
+
+### 9. Day 4 checklist
+
+- [x] `redis` and `@socket.io/redis-adapter` installed; optional Redis client with timeout/status/graceful shutdown
+- [x] Socket.IO Redis adapter attached on startup and cleaned up on shutdown
+- [x] Redis Lua fixed-window rate limiter + in-memory fallback with `RateLimit-*` headers
+- [x] Auth rate limiting on register/login/refresh and shared REST+socket GPS rate limiting per driver
+- [x] Shared cache-aside service with Redis TTLs and memory fallback
+- [x] Order detail cache with authorization on hits + invalidation on assign/status/cancel
+- [x] Latest-location cache with invalidation on each ping
+- [x] `Notification` model with TTL + inbox/unread indexes
+- [x] Notification creation from order lifecycle events with actor exclusion
+- [x] `notification:new` socket event and REST list/read/read-all endpoints
+- [x] `REDIS_URL`, `REDIS_REQUIRED`, rate-limit/cache/TTL/proxy env vars in `.env.example`, Compose, and env schema
+- [x] Health endpoint reports Redis status; `TRUST_PROXY` configures Express trust proxy
+- [x] 8 new tests; full suite **8 suites / 50 tests passing**
+- [x] Live two-instance Redis verification (`npm run verify:redis`) passed against Redis 7.4
+- [x] `INTERVIEW_GUIDE.md` Day 4 section: API, diagrams, concepts, Q&A, trade-offs, failure modes
+
+**Day 4 complete.** Day 5 builds the two web apps, maps, tests, CI/CD, and deployment artifacts on top of this API.
+
+---
+
+## Day 5 — Frontend apps, Leaflet maps, CI/CD, and deployment
+
+### 1. What was built
+
+**Two role-specific React apps sharing one frontend package**
+
+- `frontend/` is one npm package with two Vite configs: customer (`frontend/customer/`, port `5173`, output `dist/customer`) and driver (`frontend/driver/`, port `5174`, output `dist/driver`). No root workspaces were added; the root package delegates to `frontend/` with convenience scripts.
+- Shared modules under `frontend/src/shared/` are imported through the `@shared` alias: API client, auth context, socket wrapper, formatters, order hook, GPS-sharing hook, styles, and UI components.
+
+**Customer app flows**
+
+- Register/login as a `customer` (role fixed by the app) or restore an existing session via the HttpOnly refresh cookie.
+- Dashboard of the customer's own orders with status filter, live `order:updated` updates, and counts.
+- New-order form for pickup, dropoff, recipient, parcel, optional weight, coordinates, and notes; client-side checks mirror the API's validation.
+- Order detail page with:
+  - Leaflet/OpenStreetMap map with pickup (`P`), dropoff (`D`), and driver (`●`) markers.
+  - Initial latest location loaded from location history, then live `order:location` socket updates.
+  - Status timeline from `statusHistory`, route/recipient/parcel/driver details.
+  - Cancel action for `pending`/`assigned` orders, disabled once pickup has happened.
+- Notification bell with unread badge, dropdown inbox, mark-one-read, mark-all-read, and links to order details.
+
+**Driver app flows**
+
+- Register/login as a `driver` (role fixed by the app) or restore via refresh cookie.
+- Assigned-deliveries dashboard populated over REST and live `order:updated` events; new assignments appear without refresh.
+- Delivery detail page with route map and live driver marker.
+- Status progression buttons matching the state machine exactly: `assigned → picked_up → in_transit → delivered`, with an optional note saved in `statusHistory`.
+- Browser `navigator.geolocation.watchPosition` sharing:
+  - Throttled to at most one send every 5 seconds with a trailing send for the latest fix.
+  - Sends `location:update` over Socket.IO with an acknowledgement and falls back to `POST /api/v1/orders/:orderId/location` if the socket is disconnected.
+  - Normalises GPS fields to the server's validation bounds (lat/lng, optional accuracy/heading/speedKph).
+  - Start/stop control, live status text, error messages, and automatic stop when the order is no longer trackable (delivered/cancelled).
+- Notification bell identical to the customer app.
+
+**Auth, session, and role enforcement**
+
+- Access tokens are kept in memory only; the refresh token stays in the API's HttpOnly `lt_refresh` cookie.
+- On page load, `AuthProvider` calls `POST /api/v1/auth/refresh` once to restore `{ user, accessToken }` and creates the Socket.IO connection with that token.
+- Parallel API requests that receive `401` share a single in-flight refresh promise (single-flight), update the token, and each retry once. This avoids tripping refresh-token replay detection when several requests expire together.
+- If refresh fails, the token is cleared and an auth-expiry handler returns the UI to the auth screen.
+- If a socket reconnect hits `ACCESS_TOKEN_EXPIRED`, the provider refreshes once, updates `socket.auth`, and reconnects; a second failure logs out.
+- Both apps enforce their expected role. A signed-in user with the other role sees a `RoleMismatch` screen with a link to the other app and a sign-out button. Admins have no UI; they use the API/scripts.
+- On localhost, cookies are shared across ports, so signing into one app also sets the cookie seen by the other port. The role guard makes this explicit; in production, host-only cookies are sent to the API host only.
+
+**Leaflet map details**
+
+- Plain Leaflet (`leaflet` 1.9.4) inside a React component using `useRef`/`useEffect`, with OpenStreetMap tiles and attribution.
+- Custom `L.divIcon` markers (`P`, `D`, `●`) avoid Leaflet's bundler-sensitive default marker image paths.
+- Map instance is created once; order markers refit bounds when pickup/dropoff change; the driver marker updates on its own without resetting the map view.
+- Popup HTML escapes address text; the map is removed on unmount; markers render as accessible buttons.
+
+**Deployment and CI/CD**
+
+- `frontend/Dockerfile` is a multi-stage build (`node:24-alpine` → `nginx:1.27-alpine`) parameterised by `APP=customer|driver` and build-time `VITE_*` URLs. Nginx serves hashed assets with long cache, falls back to `index.html` for SPA routes, and exposes `/healthz`.
+- `frontend/nginx.conf` adds gzip, cache headers, `X-Content-Type-Options`, and `Referrer-Policy`.
+- `docker-compose.yml` adds `customer-web` (`5173:80`) and `driver-web` (`5174:80`), both depending on a healthy `api`.
+- Root `.dockerignore` excludes `frontend/` from the API build context; `frontend/.dockerignore` excludes `node_modules`/`dist`.
+- `.github/workflows/ci.yml`:
+  - `api`: MongoDB 8 + Redis 7.4 service containers, `npm ci`, port readiness wait, `npm test`, `npm run verify:redis`.
+  - `frontend`: `npm ci`, `npm test`, `npm run build`.
+  - `docker`: Buildx builds the API, customer, and driver images without pushing.
+  - Concurrency cancels superseded runs; permissions are read-only.
+- `.github/workflows/cd.yml`: on `v*` tags or manual dispatch, builds and pushes `ghcr.io/<owner>/livetrack-api`, `livetrack-customer`, and `livetrack-driver` with tag/SHA/`latest` tags using `GITHUB_TOKEN`.
+- `frontend/package.json` declares the Node engine range required by Vite 8; root scripts add `dev:customer`, `dev:driver`, `build:frontend`, and `test:frontend`.
+
+**Verification performed**
+
+- API: `npm test` → **8 suites / 50 tests passing** (Redis disabled by default).
+- Live Redis: `npm run verify:redis` (Redis 7.4 + MongoDB) covers two API instances, shared cache/invalidation, shared rate limits, and cross-instance events.
+- Frontend: `npm test` in `frontend/` → **2 files / 9 tests passing** (format helpers and API client, including concurrent-401 single-flight refresh).
+- Builds: `npm run build` in `frontend/` produced `dist/customer` and `dist/driver`; `docker compose config` validates the Compose file. Both frontend Docker images built locally; a container smoke test returned `200` for `/healthz`, `/`, and a deep SPA route (`/orders/example-id` served `index.html`), with hashed assets returning `Cache-Control: max-age=31536000,public, immutable`.
+- Browser smoke test (local API + Vite dev servers + isolated UI-test database): customer registration → order creation with coordinates → driver registration → admin assignment → live list/detail updates → notification badge and mark-all-read → stubbed geolocation sharing over Socket.IO (customer received the live marker/fix) → pickup → in transit → delivered → customer cancellation of a second order → deep-link reload restoring session from the refresh cookie. Map tiles/markers rendered and the final deep-link reload had zero console errors.
+
+### 2. Project structure (Day 5 additions)
+
+```text
+.github/
+└── workflows/
+    ├── ci.yml                     # API tests + verify:redis + frontend + docker builds
+    └── cd.yml                     # GHCR image publishing on tags/manual dispatch
+
+frontend/
+├── package.json                   # React 19, Router 7, Vite 8, Leaflet 1.9, socket.io-client, Vitest
+├── package-lock.json
+├── vite.customer.config.js        # root frontend/customer, port 5173, outDir dist/customer
+├── vite.driver.config.js          # root frontend/driver, port 5174, outDir dist/driver
+├── vitest.config.js
+├── .env.example
+├── .dockerignore
+├── Dockerfile                     # multi-stage, APP=customer|driver build arg
+├── nginx.conf
+├── customer/
+│   ├── index.html
+│   └── src/
+│       ├── main.jsx
+│       ├── App.jsx
+│       └── pages/
+│           ├── OrdersPage.jsx
+│           ├── NewOrderPage.jsx
+│           └── OrderDetailPage.jsx
+├── driver/
+│   ├── index.html
+│   └── src/
+│       ├── main.jsx
+│       ├── App.jsx
+│       └── pages/
+│           ├── OrdersPage.jsx
+│           └── OrderDetailPage.jsx
+└── src/shared/
+    ├── api.js                     # fetch wrapper, in-memory token, single-flight refresh
+    ├── api.test.js
+    ├── auth.jsx                   # AuthProvider/useAuth, restore, login/register/logout, socket
+    ├── config.js                  # API/Socket/other-app URLs from VITE_*
+    ├── format.js                  # status labels/rules, formatters, coordinate guard
+    ├── format.test.js
+    ├── socket.js                  # socket.io-client helper + emitWithAck
+    ├── styles.css                 # responsive design system + Leaflet styling
+    ├── useOrders.js               # role-scoped list + live upsert + reconnect resync
+    ├── useLocationSharing.js      # geolocation watch, throttle, socket ack/REST fallback
+    └── components/
+        ├── AuthPage.jsx
+        ├── Layout.jsx
+        ├── LoadingScreen.jsx
+        ├── MapView.jsx
+        ├── NotificationBell.jsx
+        ├── OrderCard.jsx
+        ├── RoleMismatch.jsx
+        └── StatusBadge.jsx
+```
+
+### 3. Running, testing, and deploying
+
+#### Local development (two terminals + API)
+
+```bash
+# From D:\Delivery
+npm install
+npm run dev                 # API on http://localhost:4000 (needs MongoDB; Redis optional)
+
+# Terminal 2
+npm run dev:customer        # http://localhost:5173
+
+# Terminal 3
+npm run dev:driver          # http://localhost:5174
+```
+
+Copy `.env.example` to `.env` if needed. The API's default `CORS_ORIGINS` already allows `http://localhost:5173` and `http://localhost:5174`. Frontend dev env lives in `frontend/.env` or `frontend/.env.local` (git-ignored) with:
+
+```dotenv
+VITE_API_URL=http://localhost:4000
+# VITE_SOCKET_URL=          # defaults to VITE_API_URL
+# VITE_OTHER_APP_URL=       # optional cross-link URL; defaults to the other local port
+```
+
+#### Tests and builds
+
+```bash
+# Root
+npm test                    # API Jest suite
+npm run verify:redis        # live two-instance check (needs MongoDB + Redis)
+npm run test:frontend       # Vitest
+npm run build:frontend      # dist/customer + dist/driver
+
+# Or inside frontend/
+cd frontend
+npm test
+npm run test:watch
+npm run build
+npm run preview:customer    # serves dist/customer
+npm run preview:driver
+```
+
+#### Docker Compose (production-like local stack)
+
+```bash
+# From D:\Delivery
+docker compose up -d --build
+
+# API:            http://localhost:4000/api/v1/health
+# Customer app:   http://localhost:5173
+# Driver app:     http://localhost:5174
+
+# Create the admin used for assignments
+docker compose exec api npm run seed:admin
+```
+
+- Compose builds the frontend images with default build args `VITE_API_URL=http://localhost:4000` and the cross-links `http://localhost:5174` / `http://localhost:5173`. In `.env`, override `VITE_API_URL`, `VITE_DRIVER_APP_URL` (customer app's link to the driver app), `VITE_CUSTOMER_APP_URL` (driver app's link to the customer app), `CUSTOMER_WEB_PORT`, or `DRIVER_WEB_PORT`, then rebuild the web services after changing any `VITE_*` value because Vite bakes them into the bundle. When building an app directly with Vite, these become its `VITE_OTHER_APP_URL`.
+- Both web containers must be able to reach the API from the **browser**, not just inside the Compose network. `http://localhost:4000` works locally; use your public HTTPS API URL in production.
+- To switch between customer and driver accounts on localhost, sign out first. Cookies are host-scoped (port-agnostic), so both ports share the API refresh cookie; otherwise the other app shows the role-mismatch screen.
+
+#### Manual end-to-end demo
+
+1. Open `http://localhost:5173`, create a `customer` account, and create an order (add pickup/dropoff coordinates to see both map markers).
+2. Open `http://localhost:5174`, sign out if the shared cookie shows the wrong-role screen, then create a `driver` account.
+3. Create/seed an admin (`npm run seed:admin` or `docker compose exec api npm run seed:admin`).
+4. Log in as admin via `POST /api/v1/auth/login`, get the driver's user id (from the driver registration response or admin users endpoint), and assign the order with `PATCH /api/v1/orders/:orderId/assign` and body `{ "driverId": "<driver id>" }`.
+5. The driver dashboard should show the order and an unread notification immediately. Open the job, click **Start sharing location** (allow browser location), then progress **Confirm pickup → Start transit → Mark delivered**.
+6. In the customer tab, watch the map marker move, status and timeline update live, and notifications accumulate; open the bell and mark all read. Create another order and cancel it from the detail page to test cancellation.
+
+#### Production deployment notes
+
+The repository is deployment-ready, and the images/pipeline are verified locally in build form; an actual cloud rollout was not executed because no hosting credentials or domains were provided. The intended rollout is:
+
+1. **API + data services:** deploy the root `Dockerfile` to any container host (or run it on a VPS behind a TLS reverse proxy). Point `MONGO_URI` at managed MongoDB and `REDIS_URL` at managed Redis (set `REDIS_REQUIRED=true` if Redis availability is mandatory). Set a strong `JWT_ACCESS_SECRET`, production `CORS_ORIGINS` (the exact customer/driver origins), `COOKIE_SECURE=true`, `TRUST_PROXY=true` behind the proxy, and admin seed env vars. Health check: `GET /api/v1/health`.
+2. **Web apps:** pull/build the `livetrack-customer` and `livetrack-driver` images (or publish `frontend/dist/customer` and `frontend/dist/driver` to your static host/CDN). Build with the public HTTPS API URL in `VITE_API_URL` and the public cross-links in `VITE_DRIVER_APP_URL` / `VITE_CUSTOMER_APP_URL` (each image receives its own `VITE_OTHER_APP_URL` build arg), then terminate TLS in front of Nginx or the CDN. Keep SPA rewrite rules (`try_files ... /index.html`) and the `/healthz` check.
+3. **Cookies across hosts:** the refresh cookie is host-only and `SameSite=Lax` by default, which works when the apps and API are on subdomains of the same registrable site (for example `app.example.com`, `driver.example.com`, `api.example.com`) or when the API proxies under the same site. If the API is on a truly different registrable domain, set `COOKIE_SAME_SITE=none` with `COOKIE_SECURE=true` and review CORS/CSRF controls.
+4. **Images via CD:** pushing a `v*` tag (or manually running the publish workflow) pushes immutable SHA/tag images plus `latest` from the default branch to GHCR; deploy by pulling those tags. Set repository variables `VITE_API_URL`, `VITE_DRIVER_APP_URL`, and `VITE_CUSTOMER_APP_URL` before running the workflow if not using the localhost defaults.
+
+### 4. Architecture and flows
+
+```mermaid
+flowchart LR
+  subgraph Browser["Browser"]
+    Customer["Customer SPA<br/>:5173"]
+    Driver["Driver SPA<br/>:5174"]
+  end
+
+  API["Express REST API<br/>/api/v1"]
+  Socket["Socket.IO server<br/>order:* + notification:new"]
+  Mongo[(MongoDB)]
+  Redis[(Redis optional)]
+  Tiles["OpenStreetMap tile servers"]
+
+  Customer -->|"fetch + credentials: include"| API
+  Driver -->|"fetch + credentials: include"| API
+  Customer <-->|"order:subscribe / order:updated / order:location"| Socket
+  Driver -->|"location:update + ack"| Socket
+  Driver <-->|"order:subscribe / order:updated"| Socket
+  API --- Mongo
+  API --- Redis
+  Socket --- API
+  Customer -->|Leaflet tile requests| Tiles
+  Driver -->|Leaflet tile requests| Tiles
+```
+
+```mermaid
+sequenceDiagram
+  participant D as Driver app
+  participant A as API/Socket.IO
+  participant M as MongoDB/Redis
+  participant C as Customer app
+
+  D->>A: POST /auth/login (or register)
+  A-->>D: user + accessToken + Set-Cookie lt_refresh (HttpOnly)
+  D->>A: socket auth { token }
+  Note over D: watchPosition (max 1 send / 5s)
+  D->>A: location:update { orderId, lat, lng, ... }
+  A->>M: rate limit + validate + persist ping + invalidate cache
+  A-->>C: order:location (order room via Redis adapter if multi-instance)
+  D->>A: PATCH /orders/:id/status { status: in_transit }
+  A->>M: atomic transition + cache invalidation
+  A-->>C: order:updated
+  A-->>C: notification:new
+  C->>A: PATCH /notifications/read-all
+```
+
+```mermaid
+sequenceDiagram
+  participant App as React app
+  participant API as API client
+  participant Server as Auth API
+
+  Note over App: Page load with only HttpOnly refresh cookie
+  App->>API: refreshAccessToken()
+  API->>Server: POST /auth/refresh (single-flight promise)
+  Server-->>API: user + new accessToken + rotated cookie
+  par Two API calls expire at the same time
+    API->>Server: GET /orders (old token) -> 401
+    API->>Server: GET /notifications (old token) -> 401
+  end
+  Note over API: Both await the same refresh promise
+  API->>Server: GET /orders (new token)
+  API->>Server: GET /notifications (new token)
+  Server-->>API: 200 / 200
+```
+
+### 5. Concepts explained
+
+#### 5.1 Frontend build and serving (simple → depth)
+
+- **Simple:** Vite runs a fast dev server while coding and bundles files into `dist/` for production. React Router handles `/`, `/orders/new`, and `/orders/:id` in the browser, so the web server must return `index.html` for unknown paths. Vite replaces `import.meta.env.VITE_*` at build time, which is why changing API URLs means rebuilding.
+- **Depth:** The two apps share source and dependencies but have independent entry points, HTML files, dev ports, and output folders. This keeps bundles role-specific (customer code never ships driver GPS-sharing logic) while avoiding npm-workspace overhead. `@shared` points at `frontend/src/shared`; imports are resolved by Vite/Rollup and by Vitest. In production the Nginx container only receives the built static files; environment variables are not read at runtime by Vite bundles. Hashed `/assets/*` files are cached for a year with `immutable`, while `index.html` is `no-cache` so a new deployment is picked up immediately.
+
+#### 5.2 Auth state and single-flight refresh (simple → depth)
+
+- **Simple:** After login the browser keeps a short-lived access token in a JavaScript variable and the server keeps a long-lived refresh token in an HttpOnly cookie the page cannot read. Refreshing the page loses the variable, so the app calls `/auth/refresh` once to get a new access token. If several requests get `401` together, the API client shares one refresh call instead of starting several.
+- **Depth:** Refresh tokens are rotated on every use, and reusing an old one is treated as replay and revokes the family. If two parallel 401s each called `/auth/refresh` with the same cookie, the second could be interpreted as replay and log the user out. Keeping one `refreshPromise` ensures one network refresh, one cookie rotation, and one retry per failed request. Failed refresh clears in-memory state and invokes the auth-failure handler, which disconnects the socket and returns to the login screen. Socket handshakes are separate from fetch, so `connect_error` with an expired token triggers the same refresh once and updates `socket.auth` before reconnecting. The trade-off of memory-only tokens is that every full reload needs one refresh request; the benefit is that XSS cannot read a persisted access token from `localStorage`.
+
+#### 5.3 Leaflet inside React (simple → depth)
+
+- **Simple:** Leaflet manages its own DOM inside a container. React should create the map once after the container exists, add markers when data changes, and remove the map on unmount. Custom markers are just styled HTML elements around a location.
+- **Depth:** The map lifecycle is split into three effects: create the map + tile layer, rebuild pickup/dropoff markers and `fitBounds`, and add/move the driver marker. Separating the driver effect from the order-route effect avoids re-fitting the viewport on every GPS ping. `divIcon` avoids default marker image import problems under Vite and makes markers accessible buttons. All dynamic popup text is escaped before `bindPopup`, and cleanup calls `map.remove()` to prevent leaked Leaflet listeners in StrictMode or route transitions. OpenStreetMap public tiles are fine for demos; a production workload should use a tile provider with a usage policy/API key and proper attribution/caching.
+
+#### 5.4 GPS sharing and throttling (simple → depth)
+
+- **Simple:** The driver app asks the browser for location permission, watches position changes, and sends the newest reading at most every 5 seconds. It uses Socket.IO when online and REST when the socket is down. The server still validates and rate-limits every ping.
+- **Depth:** `watchPosition` may fire much faster than needed, so the hook stores the latest coordinates and schedules a trailing send for when the 5-second window expires; this avoids dropping the final fix when the driver stops moving. Readings are normalised to the server's Zod schema (speed converts from m/s to km/h). The socket ack tells the client whether the ping was accepted; a rejection such as `ORDER_NOT_TRACKABLE` stops sharing. The driver marker uses the saved ping returned by the server (or the socket broadcast), so the map reflects persisted data rather than optimistic guesswork. Browser geolocation requires a secure context (`https://` or `localhost`). Production hardening would add compass movement thresholds, background-tab handling, and explicit privacy copy.
+
+#### 5.5 Notifications UI (simple → depth)
+
+- **Simple:** The bell loads recent notifications once, increments its unread badge on `notification:new`, and lets the user mark one or all as read. Clicking an order notification navigates to that order.
+- **Depth:** The socket event is optimistic real-time feedback, while the REST list is the source of truth after reload. Duplicate socket events are ignored by id. Mark-all-read updates local state only after the API confirms so the badge cannot lie. Notifications are already scoped/authorised on the server; the UI never decides who may read them.
+
+#### 5.6 CI/CD for a full-stack repo (simple → depth)
+
+- **Simple:** CI runs on every push/PR: API integration tests against real MongoDB and Redis containers, the live two-instance Redis check, frontend tests/builds, and Docker image builds. CD runs only on version tags or manual dispatch and pushes images to GHCR.
+- **Depth:** Using real service containers catches adapter/cache behavior that mocks miss, while unit tests still run without Redis locally. Buildx cache scopes keep API/frontend caches separate. The `docker` job validates both Dockerfiles and the `APP=customer|driver` build arguments, which is where build-time `VITE_*` mistakes surface. The publish workflow needs only `GITHUB_TOKEN` with `packages: write`, produces immutable tags plus SHA, and avoids pushing from untrusted pull requests. Actual environment rollout remains an explicit deployment step with secrets and DNS.
+
+### 6. Interview questions and sample answers (Day 5)
+
+#### Q1. Why two apps instead of one app with role-based views?
+
+**Sample answer:**
+
+"Customers and drivers have different jobs and different risk surfaces. The customer app creates/tracks/cancels orders; the driver app advances delivery status and streams GPS. Splitting them keeps each bundle smaller and makes the expected role explicit at the app boundary. They share API, auth, socket, map, and notification code through `@shared` so there is no duplicated infrastructure. The API and sockets remain the real authorization boundary; the app-level role guard is only UX. The trade-off is two builds and two deployment targets, which Vite configs and one multi-stage Dockerfile handle cleanly."
+
+#### Q2. Why keep access tokens in memory and how does refresh work on reload?
+
+**Sample answer:**
+
+"Persisting JWTs in `localStorage` exposes them to any XSS. Instead the short-lived access token lives only in a module variable, and the refresh token is an HttpOnly, SameSite cookie. On reload the token is gone, so `AuthProvider` calls `/auth/refresh` with credentials included; the server rotates the refresh cookie and returns a user plus new access token. The cost is one extra request per hard reload and the need to single-flight refresh; the gain is that persisted browser storage never contains a bearer token. I also set a failure handler so an expired refresh session cleanly disconnects the socket and returns to sign-in."
+
+#### Q3. What problem does single-flight refresh solve?
+
+**Sample answer:**
+
+"Refresh-token rotation treats reuse of an old refresh token as a possible theft and revokes the token family. If a dashboard fires two API calls and both get 401, and each independently calls `/auth/refresh` with the same cookie, one may rotate the cookie while the other uses the old value and gets logged out. The API client stores the in-flight refresh promise in a module variable so both callers await the same request, then each retries with the new access token. Failed refresh clears the token and triggers logout. I have a Vitest test that fires two concurrent 401 requests and asserts exactly one refresh call and four order calls (two failures, two retries)."
+
+#### Q4. How do you keep the Leaflet map in sync with live data without recreating it?
+
+**Sample answer:**
+
+"The map instance is created once in an effect tied to the container ref and removed on cleanup. A second effect owns pickup/dropoff markers and fits bounds only when order coordinates change. A third effect removes and re-adds just the driver marker when its lat/lng changes, so GPS pings do not reset the user's zoom. Markers use `divIcon` HTML, which avoids Vite asset-path issues and lets me style accessible circular `P`, `D`, and driver markers. Popup addresses are HTML-escaped. On cleanup I call `map.remove()` so React StrictMode double-mounts and route changes don't leak maps."
+
+#### Q5. How does the driver app handle GPS reliably and safely?
+
+**Sample answer:**
+
+"The frontend uses `watchPosition` for higher accuracy and throttles sends to one every five seconds, with a trailing send for the latest fix. It normalises coordinates and optional accuracy/heading/speed to the server's schema, sends `location:update` over Socket.IO with an ack, and falls back to REST when the socket is disconnected. The server is authoritative: it checks the driver owns the order, the status is trackable, validates ranges, and applies the shared driver-keyed rate limit. If the server rejects with `ORDER_NOT_TRACKABLE` or an auth error, sharing stops. The user can stop sharing at any time and sharing auto-stops when the order becomes terminal. Browser geolocation requires localhost or HTTPS."
+
+#### Q6. How is authorization enforced across the two apps and sockets?
+
+**Sample answer:**
+
+"Not in the UI. The registration endpoint only accepts customer/driver self-registration, JWT tokens carry the role, and every order/location/notification REST route re-checks authentication and ownership. Socket handshake verifies the access token, then joins the user room and only allows `order:subscribe`/`location:update` after the same order authorization checks. The frontend role guard exists so a wrong-role user gets a clear screen with a link to the other app instead of confusing errors; if someone bypassed the frontend and called the API directly, RBAC and ownership rules still deny them."
+
+#### Q7. Why did the customer app need an initial location history call instead of `/location`?
+
+**Sample answer:**
+
+"The latest-location endpoint returns 404 with `LOCATION_NOT_AVAILABLE` until the first ping exists. That is correct API semantics, but on a newly created or assigned order the browser logs a red 404 even though it is expected. Calling `/location/history?limit=1` returns 200 with an empty list, so the detail page can show 'No GPS yet' without noisy errors and still seed the map after reload when pings exist. Live updates come from the socket subscription."
+
+#### Q8. What happens when the browser's socket reconnects after the access token expired?
+
+**Sample answer:**
+
+"Socket.IO reconnects use the current `socket.auth.token`. If the access token is expired, the server's handshake middleware rejects with `ACCESS_TOKEN_EXPIRED`. `AuthProvider` listens for that `connect_error`, calls the same single-flight refresh helper once, updates `socket.auth` with the new token, and reconnects. If refresh fails, it disconnects, clears the user, and shows the auth page. A per-connection guard prevents infinite refresh loops. On reconnect, list pages re-fetch from REST so events missed while offline are reconciled."
+
+#### Q9. How do cookies behave with localhost ports and separate production domains?
+
+**Sample answer:**
+
+"Cookies do not isolate by port; on localhost, the API's host-only cookie is shared across 5173 and 5174, which is why switching apps can show the role-mismatch screen unless you sign out. In production the refresh cookie is host-only by default, so it is sent to the API host on credentialed fetch calls. If apps and API share a registrable site across subdomains, `SameSite=Lax` is sufficient; if the API is on a different site, I would need `SameSite=None; Secure` and an explicit CSRF/origin review. Locally `COOKIE_SECURE=false` allows HTTP; production must set `COOKIE_SECURE=true` behind TLS."
+
+#### Q10. What would you improve next in the frontend and delivery pipeline?
+
+**Sample answer:**
+
+"TypeScript for shared API types, TanStack Query or a small cache layer for request deduplication/retry, Playwright E2E in CI with a seeded database, an admin/dispatch UI instead of calling the assignment API directly, code-splitting Leaflet so the initial bundle shrinks, route polylines/ETA from a routing service, offline GPS buffering, keyboard/mobile accessibility audits, and environment-specific deployment automation with smoke checks after rollout. I would also reconsider the client GPS throttle together with server rate limits to find a battery-friendly cadence."
+
+### 7. Trade-offs and "why I chose X over Y" (Day 5)
+
+| Decision | Chose | Alternative | Why | What I give up |
+|---|---|---|---|---|
+| Frontend package layout | One `frontend/` package with two Vite configs | npm workspaces / two packages | Shared code via alias with minimal tooling; one lockfile; no workspace setup | Less isolation between app dependency versions |
+| Map integration | Plain Leaflet + custom `divIcon` | `react-leaflet` / Google Maps | Small direct API; full control of lifecycle; OSM tiles need no API key for demo | Manual ref/effect lifecycle management; public OSM usage limits |
+| Token storage | Access token in memory + HttpOnly refresh cookie | `localStorage` access token | XSS cannot exfiltrate persisted bearer token; refresh rotation reusable | Must refresh on every hard reload; single-flight logic required |
+| Refresh concurrency | Module-level single-flight promise | Independent refresh per 401 | Avoids refresh-token replay-revocation race; fewer auth requests | Requests wait for one refresh before retrying |
+| Role separation | Two apps + shared modules + API RBAC | Single role-switching SPA | Clear UX and smaller bundles; explicit wrong-role screen | Two ports/images to operate; shared cookie nuance on localhost |
+| GPS throttle | Client 5s throttle + server driver-keyed rate limit | Client sends every watch update | Saves battery/bandwidth and protects API; server still enforces limit | Slight tracking lag; needs trailing send so final position isn't dropped |
+| Initial location load | History endpoint (`limit=1`) | Latest-location endpoint returning 404 | No noisy 404 on fresh orders; same auth checks | Slight semantic indirection; history uses a list response |
+| Frontend deployment | Nginx container per app from multi-stage build | Static host/CDN builds | Same artifact works with Compose/VPS; SPA fallback and cache headers bundled | Build-time env requires image rebuild to change API URL; static host still viable |
+| CI scope | API tests + verify:redis + frontend + image builds | Only unit tests | Catches multi-instance/cache and Dockerfile issues before merge | Slower CI; needs service containers and Buildx |
+| CD trigger | Tag/manual GHCR publish | Deploy on every push | Immutable releases and no accidental prod deploys; no extra secrets needed | Actual server rollout remains a separate environment step |
+
+### 8. Scaling and failure scenarios (Day 5 scope)
+
+- **API unreachable / expired session:** API calls surface a readable form or page error; a failed refresh logs out cleanly. Socket reconnects trigger list resync, but in-flight GPS pings during an outage are not queued yet. Production improvement: bounded offline queue or server-side snapshot on reconnect.
+- **Socket down while driver shares GPS:** Hook falls back to REST `POST /location`; broadcasts may not reach that driver until reconnect, but persisted pings still reach subscribed customers through the server event when the request succeeds. The returned saved location updates the driver's own map.
+- **Geolocation denied/unavailable/timeout:** Hook shows a specific message; denial stops sharing. Driver can still progress status and use the route map. Timeouts retry on subsequent watch updates.
+- **Stale frontend bundle after deploy:** `index.html` is `no-cache`, hashed assets are immutable. If a long-lived tab keeps an old bundle, it still talks to the versioned `/api/v1` API; a breaking API change requires a new version or a forced reload strategy.
+- **Build-time configuration mismatch:** Wrong `VITE_API_URL` points the browser at an unreachable API. CI builds with localhost values; production images must be built with public URLs and `CORS_ORIGINS`/cookie settings aligned. Rebuild web images after changing any `VITE_*`.
+- **Map tile availability/rate limits:** Tiles are loaded directly from OSM by each browser; blocking or throttling by OSM degrades the background but markers/status still function. Production should use a commercial tile provider or self-hosted tiles and avoid heavy public usage.
+- **Cross-app cookie confusion on localhost:** Ports share cookies on the same host, so opening the other app with the first app's session shows the role guard. Sign out or use separate browser profiles; in real deployments host-only cookies plus distinct subdomains/domains reduce this confusion.
+- **Multi-instance realtime:** If Redis is enabled, Socket.IO adapter shares rooms across API instances; if Redis is down, events remain local to the writing instance while REST resync still works. See Day 4 failure modes.
+- **CI/CD supply chain:** Workflows use minimal permissions and no long-lived registry password (GHCR uses `GITHUB_TOKEN`). Production should pin actions by SHA, add image scanning/SBOMs, and protect deployment environments.
+
+### 9. Day 5 checklist
+
+- [x] Single `frontend/` package with React 19, React Router 7, Vite 8, Leaflet 1.9, socket.io-client, Vitest; dual Vite configs for customer (`5173`) and driver (`5174`)
+- [x] Shared config, API client, auth context, socket helper, formatters, hooks, styles, and UI components via `@shared`
+- [x] Customer app: auth, order list/filter, new-order form with coordinates, live tracking detail, timeline, cancel action, notification bell
+- [x] Driver app: auth, assigned deliveries, job detail, state-machine status buttons + notes, GPS sharing toggle and live map
+- [x] Leaflet/OpenStreetMap map with custom `P`/`D`/`●` markers, bounds fitting, cleanup, escaped popups
+- [x] In-memory access tokens, HttpOnly refresh-cookie restore, single-flight refresh with 401 retry, socket expiry refresh, logout revocation
+- [x] App-level role guard with cross-app link and sign-out; API remains the authorization boundary
+- [x] Notification bell with unread badge, dropdown inbox, mark-one/read-all, and order links
+- [x] Frontend Vitest tests for formatters and API client; **2 files / 9 tests passing**
+- [x] Customer and driver production builds (`dist/customer`, `dist/driver`) verified
+- [x] Multi-stage `frontend/Dockerfile`, Nginx SPA config, `.dockerignore`, Compose `customer-web`/`driver-web` services; `docker compose config` passes
+- [x] GitHub Actions CI: API tests, `verify:redis`, frontend tests/build, Docker image builds
+- [x] GitHub Actions CD: GHCR image publish on `v*` tags/manual dispatch
+- [x] Browser end-to-end smoke test completed (auth, order create, live assignment, notifications, GPS via stubbed browser geolocation, all status transitions, cancellation, deep-link refresh restore)
+- [x] API regression suite still **8 suites / 50 tests passing**
+- [x] `INTERVIEW_GUIDE.md` Day 5 section: structure, commands, deployment notes, diagrams, concepts, Q&A, trade-offs, failure modes, checklist
+
+**Day 5 complete.** All five days of the LiveTrack build are implemented and documented.
