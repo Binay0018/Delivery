@@ -70,7 +70,10 @@ export default function OrdersPage() {
 
   useEffect(() => {
     const t = window.setInterval(() => setNowMs(Date.now()), 1000);
-    async function handlePayoutRequest(e) {
+    return () => window.clearInterval(t);
+  }, []);
+
+  async function handlePayoutRequest(e) {
     e.preventDefault();
     const amountPaise = Math.round(Number(payoutAmount) * 100);
     if (!Number.isInteger(amountPaise) || amountPaise <= 0) { setPageError('Enter a valid payout amount'); return; }
@@ -84,9 +87,6 @@ export default function OrdersPage() {
       setPageError(err?.response?.data?.error?.message || describeApiError(err));
     } finally { setPayoutBusy(false); }
   }
-
-  return () => window.clearInterval(t);
-  }, []);
 
   const loadProfile = useCallback(async () => {
     try {
