@@ -7,6 +7,7 @@ import { brandingPlugin } from './vite.branding.js';
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig(({ mode }) => ({
+  envDir: rootDir,
   root: path.resolve(rootDir, 'customer'),
   plugins: [react(), brandingPlugin({ mode, rootDir })],
   resolve: {

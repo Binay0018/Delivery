@@ -7,6 +7,7 @@ const sharedDir = resolve(frontendRoot, 'src/shared');
 const appDir = resolve(frontendRoot, 'admin/src');
 
 export default defineConfig({
+  envDir: frontendRoot,
   root: resolve(frontendRoot, 'admin'),
   plugins: [react()],
   resolve: { alias: { '@shared': sharedDir, '@app': appDir } },
