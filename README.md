@@ -275,32 +275,43 @@ Delivery/
 - Redis (optional locally; the API falls back to in-memory behavior)
 - Docker Desktop (optional, for the Compose stack)
 
-### Option A: Run locally
+### Option A: Run locally (one command)
 
-```bash
-# 1. Install dependencies
+```powershell
+# 1. Install dependencies (root + backend + frontend)
 npm install
+npm --prefix backend install
+npm --prefix frontend install
 
-# 2. Create your local environment file and review the values
-cp .env.example .env          # PowerShell: Copy-Item .env.example .env
+# 2. Start everything: API, driver simulator and all three apps.
+#    --seed also loads demo data (drivers, orders, dashboards).
+npm run dev:all -- --seed
 
-# 3. Create the first admin (uses ADMIN_* values from .env)
-npm run seed:admin
-
-# 4. Start the API with auto-restart
-npm run dev
+# 3. Stop everything when done
+npm run stop:all
 ```
 
-The API runs at `http://localhost:4000/api/v1`. Verify it with `GET /api/v1/health`.
+| Service | URL |
+|---|---|
+| API | http://localhost:5002/api/v1 (health: `/health`) |
+| Customer app | http://localhost:5173 |
+| Driver app | http://localhost:5174 |
+| Admin app | http://localhost:5175 |
 
-Start the frontends in separate terminals (check `frontend/package.json` for the exact script names):
+**Demo logins** (after `--seed`; password `Password123`):
 
-```bash
-cd frontend
-npm install
-npm run dev:customer     # http://localhost:5173
-npm run dev:driver       # http://localhost:5174
-```
+| Role | Email |
+|---|---|
+| Admin | `admin@bhejodost.com` |
+| Customer | `customer@bhejodost.com` |
+| Drivers | `driver1@bhejodost.com` .. `driver5@bhejodost.com` |
+| Pending drivers | `pending1@bhejodost.com` .. `pending4@bhejodost.com` (pending4 is missing a document) |
+
+Individual shortcuts also exist: `npm run dev:backend`, `dev:customer`, `dev:driver`, `dev:admin`, `simulate:drivers`.
+
+**API smoke test** (needs the stack above running): `npm run smoke` - it drives a full order lifecycle (dispatch, OTP, payment webhook, wallet, admin) and prints PASS/FAIL per check.
+
+**LAN access:** the Vite apps listen on all interfaces (`server.host: true`). To open the customer app from a phone on the same network, add the PC's LAN IP origin to `CORS_ORIGINS` in `backend/.env` (for example `http://192.168.0.100:5173`) and set `VITE_API_URL=http://192.168.0.100:5002` for the frontend build, then restart `npm run dev:all`.
 
 Optional Redis for the full real-time setup:
 
