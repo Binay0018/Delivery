@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, describeApiError } from '@shared/api.js';
+import { api, describeApiError, getOrCreateIdempotencyKey, clearIdempotencyKey } from '@shared/api.js';
 import { useAuth } from '@shared/auth.jsx';
 import OrderCard from '@shared/components/OrderCard.jsx';
 import { useOrders } from '@shared/useOrders.js';
@@ -58,6 +58,9 @@ export default function OrdersPage() {
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const [pageError, setPageError] = useState('');
+  const [wallet, setWallet] = useState({ balancePaise: 0, entries: [] });
+  const [payoutAmount, setPayoutAmount] = useState('');
+  const [payoutBusy, setPayoutBusy] = useState(false);
   const [profileForm, setProfileForm] = useState({
     vehicleType: 'two_wheeler',
     vehicleNumber: '',
@@ -67,7 +70,22 @@ export default function OrdersPage() {
 
   useEffect(() => {
     const t = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(t);
+    async function handlePayoutRequest(e) {
+    e.preventDefault();
+    const amountPaise = Math.round(Number(payoutAmount) * 100);
+    if (!Number.isInteger(amountPaise) || amountPaise <= 0) { setPageError('Enter a valid payout amount'); return; }
+    setPayoutBusy(true); setPageError('');
+    try {
+      await api.post('/api/v1/drivers/me/payouts', { amountPaise }, { idempotencyKey: getOrCreateIdempotencyKey('driver_payout_request') });
+      clearIdempotencyKey('driver_payout_request');
+      setPayoutAmount('');
+      await loadWallet();
+    } catch (err) {
+      setPageError(err?.response?.data?.error?.message || describeApiError(err));
+    } finally { setPayoutBusy(false); }
+  }
+
+  return () => window.clearInterval(t);
   }, []);
 
   const loadProfile = useCallback(async () => {
@@ -82,6 +100,13 @@ export default function OrdersPage() {
     } catch (loadError) {
       setPageError(describeApiError(loadError));
     }
+  }, []);
+
+  const loadWallet = useCallback(async () => {
+    try {
+      const res = await api.get('/api/v1/drivers/me/wallet');
+      setWallet(res.data?.data || { balancePaise: 0, entries: [] });
+    } catch {}
   }, []);
 
   const loadOffers = useCallback(async () => {
@@ -270,6 +295,32 @@ export default function OrdersPage() {
           </div>
         </div>
       )}
+
+      <section className="card">
+        <p className="eyebrow">Wallet</p>
+        <h2>Balance: ?{((wallet.balancePaise || 0) / 100).toFixed(2)}</h2>
+        <form className="form-inline" onSubmit={handlePayoutRequest} style={{ marginTop: 12, display: 'flex', gap: 8, alignItems: 'end', flexWrap: 'wrap' }}>
+          <label className="field" style={{ minWidth: 180 }}>
+            <span>Payout amount (INR)</span>
+            <input className="input" value={payoutAmount} onChange={(e) => setPayoutAmount(e.target.value)} placeholder="e.g. 200" />
+          </label>
+          <button className="btn btn-primary" type="submit" disabled={payoutBusy}>{payoutBusy ? 'Requesting...' : 'Request payout'}</button>
+        </form>
+        <div style={{ marginTop: 12 }}>
+          <strong>Recent ledger entries</strong>
+          {(wallet.entries || []).length === 0 ? <p className="muted">No ledger entries yet.</p> : (
+            <ul className="list">
+              {(wallet.entries || []).slice(0, 10).map((e) => (
+                <li key={e._id} className="list-row">
+                  <span>{e.type}</span>
+                  <span>{e.amountPaise >= 0 ? '+' : ''}?{(e.amountPaise/100).toFixed(2)}</span>
+                  <span className="muted">{e.note || ''}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
 
       <div className="page-head">
         <div>

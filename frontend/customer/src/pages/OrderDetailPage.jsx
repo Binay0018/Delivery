@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api, describeApiError } from '@shared/api.js';
+import { api, describeApiError, getOrCreateIdempotencyKey, clearIdempotencyKey } from '@shared/api.js';
 import { useAuth } from '@shared/auth.jsx';
 import FareBreakdown from '@shared/components/FareBreakdown.jsx';
 import LoadingScreen from '@shared/components/LoadingScreen.jsx';
@@ -136,8 +136,10 @@ export default function OrderDetailPage() {
   }
 
   async function handleCancel() {
+    const feeApplies = order?.status === 'assigned';
+    const feeText = feeApplies ? ' A cancellation fee of ₹30 may apply because a driver is already assigned.' : ' No cancellation fee applies before driver assignment.';
     const confirmed = window.confirm(
-      'Cancel this order? This cannot be undone once picked up.',
+      `Cancel this order?${feeText} This cannot be undone once picked up.`,
     );
     if (!confirmed) return;
 

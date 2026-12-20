@@ -68,8 +68,8 @@ test('Phase 3b: online payment (mock gateway/webhook) then delivery creates earn
   const oldConfirm = await api().post(`/api/v1/orders/${orderId}/payment/confirm`).set(bearer(customerToken)).send({});
   expect([404,405]).toContain(oldConfirm.status);
 
-  // simulate mock checkout success -> signed webhook processed
-  const gateway = await api().post(`/api/v1/mock-gateway/payments/${paymentId}/action`).send({ action: 'success' });
+  // simulate mock checkout success -> signed webhook processed (requires owning customer auth)
+  const gateway = await api().post(`/api/v1/mock-gateway/payments/${paymentId}/action`).set(bearer(customerToken)).send({ action: 'success' });
   expect(gateway.status).toBe(200);
 
   const paid = await api().get(`/api/v1/orders/${orderId}/payment`).set(bearer(customerToken));

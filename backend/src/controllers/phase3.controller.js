@@ -1,4 +1,5 @@
-import { createOrderPayment, getOrderPayment, getPaymentCheckoutInfo, handleMockGatewayAction, processWebhook } from '../services/payment.service.js';
+import { env } from '../config/env.js';
+import { createOrderPayment, getOrderPayment, getPaymentCheckoutInfo, handleMockGatewayAction, processWebhook, verifyPayment } from '../services/payment.service.js';
 import { getCurrentOrderOtpForCustomer, adminOverrideOrderOtp } from '../services/otp.service.js';
 import { Earning } from '../models/earning.model.js';
 import { LedgerEntry } from '../models/ledgerEntry.model.js';
@@ -18,7 +19,10 @@ export async function getPayment(req, res) {
 }
 
 export async function mockGateway(req, res) {
-  const result = await handleMockGatewayAction({ paymentId: req.params.paymentId, action: req.body?.action });
+  if (env.PAYMENT_PROVIDER !== 'mock' || env.NODE_ENV === 'production') {
+    throw ApiError.notFound('NOT_FOUND', 'Route not found');
+  }
+  const result = await handleMockGatewayAction({ actor: req.user, paymentId: req.params.paymentId, action: req.body?.action });
   res.status(200).json({ success: true, data: result });
 }
 
@@ -27,6 +31,11 @@ export async function webhook(req, res) {
   const signature = req.header('x-mock-signature') || req.header('x-razorpay-signature') || '';
   const rawBody = req.rawBody || JSON.stringify(req.body || {});
   const result = await processWebhook({ provider, rawBody, signature, parsedBody: req.body });
+  res.status(200).json({ success: true, data: result });
+}
+
+export async function verifyPaymentHandler(req, res) {
+  const result = await verifyPayment({ actor: req.user, orderId: req.validated.params.orderId });
   res.status(200).json({ success: true, data: result });
 }
 
@@ -66,6 +75,49 @@ export async function myWallet(req, res) {
   res.status(200).json({ success: true, data: { balancePaise, currency: 'INR', entries } });
 }
 
+export async function requestPayout(req, res) {
+  if (req.user.role !== ROLES.DRIVER) throw ApiError.forbidden('FORBIDDEN', 'Only drivers can request payout');
+  const amountPaise = Number(req.body?.amountPaise);
+  if (!Number.isInteger(amountPaise) || amountPaise <= 0) throw ApiError.badRequest('INVALID_AMOUNT', 'amountPaise must be a positive integer');
+
+  // Atomic balance check + insert: use a transaction-like guard via aggregation + conditional insert.
+  // For local mongo without transactions, do a best-effort atomic guard by creating a unique payout request idempotently.
+  const key = req.header('Idempotency-Key') || null;
+  const payoutRef = key ? `payout:${req.user._id}:${key}` : `payout:${req.user._id}:${Date.now()}:${Math.random()}`;
+
+  // compute balance
+  const agg = await LedgerEntry.aggregate([{ $match: { driver: req.user._id } }, { $group: { _id: null, total: { $sum: '$amountPaise' } } }]);
+  const balancePaise = agg[0]?.total || 0;
+  if (amountPaise > balancePaise) throw ApiError.badRequest('INSUFFICIENT_BALANCE', 'Payout cannot exceed wallet balance');
+
+  try {
+    const entry = await LedgerEntry.create({
+      driver: req.user._id,
+      order: null,
+      type: 'payout',
+      amountPaise: -Math.abs(amountPaise),
+      currency: 'INR',
+      note: 'Payout request',
+      meta: { status: 'requested', payoutRef },
+    });
+    return res.status(201).json({ success: true, data: { payout: entry, balancePaise: balancePaise - amountPaise } });
+  } catch (err) {
+    if (err?.code === 11000) throw ApiError.conflict('PAYOUT_DUPLICATE', 'Duplicate payout request');
+    throw err;
+  }
+}
+
+export async function markPayoutPaid(req, res) {
+  if (req.user.role !== ROLES.ADMIN) throw ApiError.forbidden('FORBIDDEN', 'Only admin can mark payout paid');
+  const { payoutId } = req.validated.params;
+  const entry = await LedgerEntry.findOne({ _id: payoutId, type: 'payout' });
+  if (!entry) throw ApiError.notFound('PAYOUT_NOT_FOUND', 'Payout not found');
+  entry.meta = { ...(entry.meta || {}), status: 'paid', paidAt: new Date().toISOString() };
+  entry.note = entry.note || 'Payout request';
+  await entry.save();
+  res.status(200).json({ success: true, data: { payout: entry } });
+}
+
 export async function adminRefund(req, res) {
   const { createRefund } = await import('../services/payment.service.js');
   const payment = await createRefund({ actor: req.user, orderId: req.validated.params.orderId, amountPaise: req.body?.amountPaise, reason: req.body?.reason });
@@ -73,12 +125,46 @@ export async function adminRefund(req, res) {
 }
 
 export async function settleDues(req, res) {
+  if (env.PAYMENT_PROVIDER !== 'mock' || env.NODE_ENV === 'production') {
+    throw ApiError.notFound('NOT_FOUND', 'Route not found');
+  }
   const { OutstandingDue } = await import('../models/outstandingDue.model.js');
   const due = await OutstandingDue.findOne({ customer: req.user._id, status: 'pending' });
   if (!due) return res.status(200).json({ success: true, data: { settled: false, message: 'No outstanding due' } });
-  // Mock settlement (represents online payment of due). In real flow this would be a payment.
-  due.status = 'settled';
-  due.settledAt = new Date();
-  await due.save();
-  res.status(200).json({ success: true, data: { settled: true, due } });
+
+  // Create an online payment for the due amount; due is cleared only when signed webhook marks it paid.
+  const existing = await Payment.findOne({ order: due.order, method: 'online', reason: 'due_settlement', status: { $in: ['created', 'pending', 'paid'] } }).sort({ createdAt: -1 });
+  let payment = existing;
+  if (!payment) {
+    payment = await Payment.create({
+      order: due.order,
+      customer: req.user._id,
+      method: 'online',
+      provider: 'mock',
+      providerOrderId: `mock_due_${due._id}_${Date.now()}`,
+      amountPaise: due.amountPaise,
+      currency: due.currency || 'INR',
+      status: 'created',
+      attempt: 1,
+      reason: 'due_settlement',
+    });
+  }
+  if (payment.status === 'paid') {
+    due.status = 'settled';
+    due.settledAt = due.settledAt || new Date();
+    await due.save();
+    return res.status(200).json({ success: true, data: { settled: true, due } });
+  }
+
+  const { buildMockCheckout } = await import('../services/payment.service.js');
+  res.status(200).json({ success: true, data: { settled: false, due, payment, checkout: buildMockCheckout({ payment }) } });
+}
+
+export async function refundPaymentById(req, res) {
+  if (req.user.role !== ROLES.ADMIN) throw ApiError.forbidden('FORBIDDEN', 'Only admin can refund');
+  const payment = await Payment.findById(req.validated.params.paymentId);
+  if (!payment) throw ApiError.notFound('PAYMENT_NOT_FOUND', 'Payment not found');
+  const { createRefund } = await import('../services/payment.service.js');
+  const updated = await createRefund({ actor: req.user, orderId: String(payment.order), amountPaise: req.body?.amountPaise, reason: req.body?.reason });
+  res.status(200).json({ success: true, data: { payment: updated } });
 }

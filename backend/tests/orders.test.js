@@ -699,8 +699,15 @@ describe('Order cancellation', () => {
     const assignedOrder = await createOrderAs(customerToken);
     expect((await assignOrder(adminToken, assignedOrder.id, driver._id)).status).toBe(200);
     expect((await cancelOrder(customerToken, assignedOrder.id)).status).toBe(200);
-    // Phase 3b: COD cancellation after assignment creates an outstanding due; settle it (mock) before next booking.
-    await api().post('/api/v1/payments/dues/settle').set(bearer(customerToken)).send({});
+    // Phase 3b.1: COD cancellation after assignment creates an outstanding due; settle via due-settlement payment + signed webhook.
+    {
+      const settle = await api().post('/api/v1/payments/dues/settle').set(bearer(customerToken)).send({});
+      expect(settle.status).toBe(200);
+      if (settle.body.data?.payment?.id) {
+        const gw = await api().post(`/api/v1/mock-gateway/payments/${settle.body.data.payment.id}/action`).set(bearer(customerToken)).send({ action: 'success' });
+        expect(gw.status).toBe(200);
+      }
+    }
 
     // But not once the driver has picked it up.
     const pickedUpOrder = await createOrderAs(customerToken);
@@ -744,8 +751,15 @@ describe('Order cancellation', () => {
     expect(cancelled.body.data.order.status).toBe(ORDER_STATUS.CANCELLED);
     expect(cancelled.body.data.order.cancellationReason).toBe('Customer unreachable');
 
-    // Phase 3b: COD cancellation after assignment creates outstanding due; settle before next booking.
-    await api().post('/api/v1/payments/dues/settle').set(bearer(customerToken)).send({});
+    // Phase 3b.1: COD cancellation after assignment creates an outstanding due; settle via due-settlement payment + signed webhook.
+    {
+      const settle = await api().post('/api/v1/payments/dues/settle').set(bearer(customerToken)).send({});
+      expect(settle.status).toBe(200);
+      if (settle.body.data?.payment?.id) {
+        const gw = await api().post(`/api/v1/mock-gateway/payments/${settle.body.data.payment.id}/action`).set(bearer(customerToken)).send({ action: 'success' });
+        expect(gw.status).toBe(200);
+      }
+    }
 
     // Cancellation without a body reason is allowed.
     const secondOrder = await createOrderAs(customerToken);

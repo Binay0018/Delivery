@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, describeApiError } from '@shared/api.js';
+import { api, describeApiError, getOrCreateIdempotencyKey, clearIdempotencyKey } from '@shared/api.js';
 import FareBreakdown from '@shared/components/FareBreakdown.jsx';
 import MapView from '@shared/components/MapView.jsx';
 import PlaceSearch from '@shared/components/PlaceSearch.jsx';
@@ -49,6 +49,8 @@ export default function NewOrderPage() {
   const [quoteRefreshKey, setQuoteRefreshKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [outstandingDue, setOutstandingDue] = useState(null);
+  const [payingDue, setPayingDue] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -202,16 +204,42 @@ export default function NewOrderPage() {
 
     setBusy(true);
     try {
-      const res = await api.post('/api/v1/orders', payload);
+      const res = await api.post('/api/v1/orders', payload, { idempotencyKey: getOrCreateIdempotencyKey('book_order') });
+      clearIdempotencyKey('book_order');
       navigate(`/orders/${res.data.order.id}`, { replace: true });
     } catch (submitError) {
       if (['QUOTE_EXPIRED', 'QUOTE_MISMATCH', 'QUOTE_ALREADY_USED'].includes(submitError?.code)) {
         // Ask the quote effect for a fresh estimate so the next submit succeeds.
         setQuoteRefreshKey((key) => key + 1);
       }
-      setError(describeApiError(submitError));
+      const code = submitError?.response?.data?.error?.code || submitError?.code;
+      if (code === 'OUTSTANDING_DUE') {
+        setOutstandingDue(submitError?.response?.data?.error?.details || { message: 'Outstanding due' });
+      }
+      setError(submitError?.response?.data?.error?.message || describeApiError(submitError));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handlePayDue() {
+    setPayingDue(true);
+    setError('');
+    try {
+      const res = await api.post('/api/v1/payments/dues/settle', {});
+      const checkout = res.data?.data?.checkout;
+      if (checkout?.checkoutUrl) {
+        navigate(checkout.checkoutUrl);
+        return;
+      }
+      if (res.data?.data?.settled) {
+        setOutstandingDue(null);
+        setError('');
+      }
+    } catch (e) {
+      setError(e?.response?.data?.error?.message || describeApiError(e));
+    } finally {
+      setPayingDue(false);
     }
   }
 
@@ -230,6 +258,17 @@ export default function NewOrderPage() {
           </p>
         </div>
       </div>
+
+      {outstandingDue && (
+        <section className="card" role="alert">
+          <p className="eyebrow">Outstanding due</p>
+          <h2>Settle cancellation fee</h2>
+          <p className="muted">You have an outstanding cancellation fee{outstandingDue.amountPaise ? ` of ₹${(outstandingDue.amountPaise/100).toFixed(2)}` : ''}. Pay it to place a new booking.</p>
+          <div className="row-actions" style={{ marginTop: 12 }}>
+            <button type="button" className="btn btn-primary" onClick={handlePayDue} disabled={payingDue}>{payingDue ? 'Opening checkout...' : 'Pay due'}</button>
+          </div>
+        </section>
+      )}
 
       <form onSubmit={handleSubmit}>
         <div className="booking-grid">

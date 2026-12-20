@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { ROLES } from '../constants/roles.js';
 import {
   downloadDriverDocument,
@@ -9,7 +10,7 @@ import {
   updateUserRole,
 } from '../controllers/admin.controller.js';
 import { listDriverLocations } from '../controllers/location.controller.js';
-import { overrideOrderOtp } from '../controllers/phase3.controller.js';
+import { overrideOrderOtp, markPayoutPaid, refundPaymentById } from '../controllers/phase3.controller.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
 import { idempotent } from '../middleware/idempotency.middleware.js';
@@ -81,11 +82,24 @@ router.post(
   },
 );
 
+router.post(
+  '/payouts/:payoutId/mark-paid',
+  validate({ params: z.object({ payoutId: z.string().regex(/^[0-9a-fA-F]{24}$/) }).strict() }),
+  markPayoutPaid,
+);
+
 // Live map of the latest shared location per driver.
 router.get(
   '/driver-locations',
   validate({ query: driverLocationsQuerySchema }),
   listDriverLocations,
+);
+
+router.post(
+  '/payments/:paymentId/refund',
+  idempotent('admin_refund_payment'),
+  validate({ params: z.object({ paymentId: z.string().regex(/^[0-9a-fA-F]{24}$/) }).strict() }),
+  refundPaymentById,
 );
 
 export default router;

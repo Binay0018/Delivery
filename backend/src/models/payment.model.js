@@ -14,6 +14,7 @@ const paymentSchema = new mongoose.Schema(
     refundedPaise: { type: Number, default: 0, min: 0 },
     attempt: { type: Number, default: 1, min: 1 },
     failureReason: { type: String, default: null },
+    reason: { type: String, default: null },
   },
   { timestamps: true, versionKey: false, toJSON: { transform(_doc, ret) { ret.id = ret._id.toString(); delete ret._id; return ret; } } },
 );

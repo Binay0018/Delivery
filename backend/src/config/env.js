@@ -83,6 +83,15 @@ const providerCredentialFields = Object.fromEntries(
 
 providerCredentialFields.SMTP_PORT = optionalPort;
 
+export function validateEnv(input) {
+  const parsed = envSchema.safeParse(input);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
+    throw new Error(`Invalid environment: ${issues}`);
+  }
+  return Object.freeze(parsed.data);
+}
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -166,6 +175,7 @@ const envSchema = z
     PAYMENT_CURRENCY: z.string().trim().toUpperCase().default('INR'),
     COMMISSION_PERCENT: z.coerce.number().min(0).max(100).default(20),
     CANCELLATION_FEE_RUPEES: z.coerce.number().int().min(0).max(100000).default(30),
+    ALLOW_MOCK_PAYMENTS: booleanFromString(false),
 
     // Set true only behind a trusted reverse proxy (correct client IPs for rate limiting).
     TRUST_PROXY: booleanFromString(false),
@@ -232,6 +242,14 @@ const envSchema = z
         message: 'PAYMENT_WEBHOOK_SECRET is required in production',
       });
     }
+
+    if (data.NODE_ENV === 'production' && data.PAYMENT_PROVIDER === 'mock' && !data.ALLOW_MOCK_PAYMENTS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ALLOW_MOCK_PAYMENTS'],
+        message: 'PAYMENT_PROVIDER=mock is not allowed in production unless ALLOW_MOCK_PAYMENTS=true is explicitly set',
+      });
+    }
   });
 
 const parsed = envSchema.safeParse(process.env);
@@ -247,6 +265,10 @@ if (!envData.OTP_SECRET) {
 }
 if (!envData.PAYMENT_WEBHOOK_SECRET) {
   envData.PAYMENT_WEBHOOK_SECRET = `dev-only-payment-webhook-secret-${envData.NODE_ENV}`;
+}
+
+if (envData.NODE_ENV === 'production' && envData.PAYMENT_PROVIDER === 'mock' && envData.ALLOW_MOCK_PAYMENTS) {
+  console.warn('[SECURITY WARNING] PAYMENT_PROVIDER=mock is enabled in production because ALLOW_MOCK_PAYMENTS=true. This should only be used for controlled demos.');
 }
 
 export const env = Object.freeze(envData);

@@ -100,11 +100,31 @@ export async function refreshAccessToken() {
   }
 }
 
-async function performRequest(path, { method, body, auth }) {
+const _idemKeys = new Map();
+
+export function makeIdempotencyKey(prefix = 'action') {
+  const rand = (globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36));
+  return `${prefix}_${rand}`;
+}
+
+export function getOrCreateIdempotencyKey(action, prefix = action) {
+  if (!_idemKeys.has(action)) _idemKeys.set(action, makeIdempotencyKey(prefix));
+  return _idemKeys.get(action);
+}
+
+export function clearIdempotencyKey(action) {
+  _idemKeys.delete(action);
+}
+
+async function performRequest(path, { method, body, auth, idempotencyKey }) {
   const headers = { Accept: 'application/json' };
 
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
+  }
+
+  if (idempotencyKey) {
+    headers['Idempotency-Key'] = idempotencyKey;
   }
 
   const token = getAccessToken();
@@ -125,7 +145,7 @@ async function performRequest(path, { method, body, auth }) {
 
 export async function apiRequest(
   path,
-  { method = 'GET', body, auth = true, skipAuthRefresh = false, retry = true } = {},
+  { method = 'GET', body, auth = true, skipAuthRefresh = false, retry = true, idempotencyKey } = {},
 ) {
   // If the in-memory access token is empty (for example after a hot reload),
   // try restoring the session from the HttpOnly cookie first.
@@ -137,7 +157,7 @@ export async function apiRequest(
     }
   }
 
-  const { res, body: parsed } = await performRequest(path, { method, body, auth });
+  const { res, body: parsed } = await performRequest(path, { method, body, auth, idempotencyKey });
 
   if (
     res.status === 401 &&
@@ -159,6 +179,7 @@ export async function apiRequest(
       auth,
       skipAuthRefresh,
       retry: false,
+      idempotencyKey,
     });
   }
 

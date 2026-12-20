@@ -3938,3 +3938,37 @@ pm run check:providers -> PASS (7/7 mock/local).
 - No payout workflow, no dispute workflow, no ratings/SOS/socket-expiry (3c).
 - Idempotency stores JSON response body; not applied to every mutating endpoint.
 - Dues settlement endpoint is mock/simple; real flow should settle via online payment.
+
+## Phase 3b.1 - Security/completeness fix-up (mock payments/dues/verify/refund/payouts)
+
+What changed:
+- Mock gateway action and dues-settle endpoints are gated to PAYMENT_PROVIDER=mock AND NODE_ENV != production (404 otherwise). Mock gateway action now requires the owning customer auth; the result is still delivered only through the signed webhook path.
+- Production boot guard: app refuses to start when PAYMENT_PROVIDER=mock unless ALLOW_MOCK_PAYMENTS=true is explicitly set; when allowed it logs a loud [SECURITY WARNING].
+- Due settlement is no longer a free direct-clear shortcut. POST /api/v1/payments/dues/settle (mock/non-prod only) creates an online due-settlement payment (eason: 'due_settlement'), and the outstanding due is cleared only when its signed webhook marks that payment paid.
+- Added POST /api/v1/orders/:orderId/payment/verify (server-side re-check; for Razorpay fetches provider payment and reconciles only from provider response, never trusts client data).
+- Added admin refund endpoint POST /api/v1/admin/payments/:paymentId/refund (partial allowed, reason required, cannot exceed paid minus refunded, idempotent via Idempotency-Key / replay-safe event handling).
+- Driver payouts: POST /api/v1/drivers/me/payouts (ledger payout entry, balance checked, idempotent by key) and admin POST /api/v1/admin/payouts/:payoutId/mark-paid.
+- Frontend: Idempotency-Key generated/reused per user action (book, pay, cancel, driver status, payout) via shared api helper; customer cancel dialog states the fee before confirming; New Order shows outstanding-due banner with Pay due button; driver page shows wallet balance/ledger/payout request.
+- Razorpay adapter file added (ackend/src/providers/adapters/razorpay.adapter.js) with createOrder, erifyCheckoutSignature, erifyWebhookSignature(rawBody), efund, etchPayment; activated by provider selection; env schema fail-fasts missing Razorpay keys when PAYMENT_PROVIDER=razorpay. No network in tests.
+
+Verification (actual):
+- Backend tests: 16 suites passed, 93 tests passed (up from 84 in 3b; +9). Phase 3b had dropped from 86 to 84 because the old direct customer confirm-payment path was replaced by webhook-driven flow and overlapping cases were consolidated; 3b.1 adds security/webhook/idempotency/refund/payout/razorpay coverage.
+- Frontend tests: 6 files passed, 23 tests passed.
+- Frontend builds: customer and driver builds passed.
+- docker compose config --quiet (root): EXIT 0. docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production.example config --quiet: EXIT 0.
+- 
+pm run check:providers: 7/7 passed (mock/local).
+
+Live scripted smoke (real app server + HTTP, every line):
+- login/create online order/payment/webhook paid/picked up/delivered (paid)
+- failed payment webhook -> retry (attempt 2) -> paid webhook
+- replayed webhook ignored (replayed true)
+- tampered webhook rejected (401 INVALID_WEBHOOK_SIGNATURE)
+- COD delivered with cashCollected (paid)
+- cancel after assignment (paid online) -> auto refund; COD cancel after assignment created due
+- due blocked new booking (409 OUTSTANDING_DUE) -> settle created due payment -> signed webhook paid due -> booking unblocked
+- driver wallet balance and payout request succeeded
+
+Notes/assumptions:
+- Delivery OTP was already issued to recipient phone via SMS_PROVIDER on assignment/pickup->delivery transitions (redacted in production by mock SMS provider); verified by existing flow/tests and live logs.
+- Dues-settle endpoint is intentionally mock/non-prod gated per security instruction; real-mode due settlement would use a real provider checkout through the same payment+signed-webhook path.
