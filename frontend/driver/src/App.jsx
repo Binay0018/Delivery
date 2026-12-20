@@ -7,6 +7,8 @@ import LoadingScreen from '@shared/components/LoadingScreen.jsx';
 import RoleMismatch from '@shared/components/RoleMismatch.jsx';
 import OrderDetailPage from './pages/OrderDetailPage.jsx';
 import OrdersPage from './pages/OrdersPage.jsx';
+import ProfilePage from './pages/ProfilePage.jsx';
+import WalletPage from './pages/WalletPage.jsx';
 
 const customerAppUrl = OTHER_APP_URL || 'http://localhost:5173';
 
@@ -49,6 +51,8 @@ export default function App() {
       <Routes>
         <Route path="/" element={<OrdersPage />} />
         <Route path="/orders/:orderId" element={<OrderDetailPage />} />
+        <Route path="/wallet" element={<WalletPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>

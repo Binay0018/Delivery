@@ -86,7 +86,12 @@ export default function OrdersPage() {
 
       <div className="card-grid">
         {visibleOrders.map((order) => (
-          <OrderCard key={order.id} order={order} actionLabel="Track order" />
+          <div key={order.id} className="stack-sm">
+            <OrderCard order={order} actionLabel="Track order" />
+            <Link className="btn btn-ghost btn-block" to="/orders/new" state={{ prefillOrder: order }} style={{minHeight:44}}>
+              Book again
+            </Link>
+          </div>
         ))}
       </div>
     </div>

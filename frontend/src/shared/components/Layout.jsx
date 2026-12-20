@@ -11,6 +11,18 @@ export default function Layout({
   children,
 }) {
   const { user, logout } = useAuth();
+  const isDriver = user?.role === 'driver';
+  const navItems = isDriver
+    ? [
+        { to: '/', label: 'Jobs', end: true, icon: '?' },
+        { to: '/wallet', label: 'Wallet', icon: '?' },
+        { to: '/profile', label: 'Profile', icon: '?' },
+      ]
+    : [
+        { to: '/orders/new', label: 'Book', icon: '+' },
+        { to: '/', label: 'Orders', end: true, icon: '=' },
+        { to: '/profile', label: 'Profile', icon: '?' },
+      ];
 
   return (
     <div className="app-shell">
@@ -26,17 +38,13 @@ export default function Layout({
         </div>
 
         <nav className="topbar-nav" aria-label="Primary">
-          <NavLink
-            to="/"
-            end
-            className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
-          >
-            Orders
-          </NavLink>
+          {navItems.map((item) => (
+            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
+              {item.label}
+            </NavLink>
+          ))}
           {otherAppUrl && (
-            <a className="nav-link" href={otherAppUrl}>
-              {otherAppLabel}
-            </a>
+            <a className="nav-link" href={otherAppUrl}>{otherAppLabel}</a>
           )}
         </nav>
 
@@ -58,6 +66,15 @@ export default function Layout({
       </header>
 
       <main className="page">{children}</main>
+
+      <nav className="bottom-nav" aria-label="Primary mobile">
+        {navItems.map((item) => (
+          <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `bottom-nav-link${isActive ? ' active' : ''}`}>
+            <span className="bottom-nav-icon" aria-hidden="true">{item.icon}</span>
+            <span>{item.label}</span>
+          </NavLink>
+        ))}
+      </nav>
 
       <footer className="footer">
         <span>{appName}</span>

@@ -33,6 +33,20 @@ const userSchema = new mongoose.Schema(
       default: ROLES.CUSTOMER,
       required: true,
     },
+    savedAddresses: {
+      type: [
+        new mongoose.Schema(
+          {
+            label: { type: String, trim: true, maxlength: 40, default: '' },
+            address: { type: String, trim: true, maxlength: 240, required: true },
+            lat: { type: Number, min: -90, max: 90 },
+            lng: { type: Number, min: -180, max: 180 },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
   },
   {
     timestamps: true,

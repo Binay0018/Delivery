@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { api, describeApiError, getOrCreateIdempotencyKey, clearIdempotencyKey } from '@shared/api.js';
 import FareBreakdown from '@shared/components/FareBreakdown.jsx';
 import MapView from '@shared/components/MapView.jsx';
@@ -29,6 +29,8 @@ function routeSourceLabel(route) {
 
 export default function NewOrderPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const prefillOrder = location.state?.prefillOrder || null;
 
   const [services, setServices] = useState([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -51,6 +53,27 @@ export default function NewOrderPage() {
   const [error, setError] = useState('');
   const [outstandingDue, setOutstandingDue] = useState(null);
   const [payingDue, setPayingDue] = useState(false);
+  const [savedAddresses, setSavedAddresses] = useState([]);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await api.get('/api/v1/auth/addresses');
+        setSavedAddresses(res.data?.data?.addresses || []);
+      } catch { /* ignore */ }
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!prefillOrder) return;
+    if (prefillOrder.pickup?.address) setPickup({ address: prefillOrder.pickup.address, lat: prefillOrder.pickup.lat ?? null, lng: prefillOrder.pickup.lng ?? null });
+    if (prefillOrder.dropoff?.address) setDropoff({ address: prefillOrder.dropoff.address, lat: prefillOrder.dropoff.lat ?? null, lng: prefillOrder.dropoff.lng ?? null });
+    if (prefillOrder.recipient?.name) setRecipientName(prefillOrder.recipient.name);
+    if (prefillOrder.recipient?.phone) setRecipientPhone(prefillOrder.recipient.phone);
+    if (prefillOrder.serviceType) setServiceType(prefillOrder.serviceType);
+    if (prefillOrder.parcel?.weightKg != null) setWeightKg(String(prefillOrder.parcel.weightKg));
+    if (prefillOrder.parcel?.description) setParcelDescription(prefillOrder.parcel.description);
+  }, [prefillOrder]);
 
   useEffect(() => {
     let cancelled = false;
@@ -205,6 +228,11 @@ export default function NewOrderPage() {
     setBusy(true);
     try {
       const res = await api.post('/api/v1/orders', payload, { idempotencyKey: getOrCreateIdempotencyKey('book_order') });
+      // Save last-used addresses on server (best effort)
+      try {
+        if (pickup?.address) await api.post('/api/v1/auth/addresses', { label: 'Pickup', address: pickup.address, lat: pickup.lat, lng: pickup.lng });
+        if (dropoff?.address) await api.post('/api/v1/auth/addresses', { label: 'Dropoff', address: dropoff.address, lat: dropoff.lat, lng: dropoff.lng });
+      } catch { /* ignore */ }
       clearIdempotencyKey('book_order');
       navigate(`/orders/${res.data.order.id}`, { replace: true });
     } catch (submitError) {

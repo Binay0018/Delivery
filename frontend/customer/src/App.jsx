@@ -9,6 +9,7 @@ import NewOrderPage from './pages/NewOrderPage.jsx';
 import OrderDetailPage from './pages/OrderDetailPage.jsx';
 import MockCheckoutPage from './pages/MockCheckoutPage.jsx';
 import OrdersPage from './pages/OrdersPage.jsx';
+import ProfilePage from './pages/ProfilePage.jsx';
 
 const driverAppUrl = OTHER_APP_URL || 'http://localhost:5174';
 
@@ -53,6 +54,7 @@ export default function App() {
         <Route path="/orders/new" element={<NewOrderPage />} />
         <Route path="/orders/:orderId" element={<OrderDetailPage />} />
         <Route path="/mock-checkout/:paymentId" element={<MockCheckoutPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>

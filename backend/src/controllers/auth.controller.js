@@ -58,3 +58,21 @@ export async function me(req, res) {
     data: { user: req.user },
   });
 }
+
+
+export async function getSavedAddresses(req, res) {
+  const user = await User.findById(req.user._id).select('savedAddresses');
+  return res.status(200).json({ success: true, data: { addresses: user?.savedAddresses || [] } });
+}
+
+export async function saveAddress(req, res) {
+  const { label, address, lat, lng } = req.body || {};
+  if (!address || typeof address !== 'string') throw ApiError.badRequest('INVALID_ADDRESS', 'Address is required');
+  const user = await User.findById(req.user._id).select('savedAddresses');
+  if (!user) throw ApiError.notFound('USER_NOT_FOUND', 'User not found');
+  const next = { label: String(label || '').slice(0,40), address: String(address).slice(0,240), lat, lng };
+  const filtered = (user.savedAddresses || []).filter(a => a.address !== next.address);
+  user.savedAddresses = [next, ...filtered].slice(0, 10);
+  await user.save();
+  return res.status(200).json({ success: true, data: { addresses: user.savedAddresses } });
+}
