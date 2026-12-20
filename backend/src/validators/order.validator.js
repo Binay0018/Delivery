@@ -98,6 +98,17 @@ export const updateOrderStatusSchema = z
       .min(1, 'Note must not be empty')
       .max(300, 'Note must be at most 300 characters')
       .optional(),
+    otp: z
+      .string()
+      .trim()
+      .regex(/^\d{4}$/, 'OTP must be a 4-digit code')
+      .optional(),
+    adminOverrideReason: z
+      .string()
+      .trim()
+      .min(3, 'Override reason must be at least 3 characters')
+      .max(300, 'Override reason must be at most 300 characters')
+      .optional(),
   })
   .strict();
 

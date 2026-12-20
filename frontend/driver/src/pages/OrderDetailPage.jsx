@@ -40,6 +40,9 @@ export default function OrderDetailPage() {
   const [actionError, setActionError] = useState('');
   const [updating, setUpdating] = useState(false);
   const [note, setNote] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpLocked, setOtpLocked] = useState(false);
+  const [attemptsRemaining, setAttemptsRemaining] = useState(null);
 
   const locationSharing = useLocationSharing({
     socket,
@@ -53,6 +56,9 @@ export default function OrderDetailPage() {
     setError('');
     setActionError('');
     setNote('');
+    setOtpCode('');
+    setOtpLocked(false);
+    setAttemptsRemaining(null);
     setOrder(null);
     setDriverLocation(null);
 
@@ -126,17 +132,36 @@ export default function OrderDetailPage() {
     const action = driverNextAction(order?.status);
     if (!action) return;
 
+    const needsOtp = action.nextStatus === 'picked_up' || action.nextStatus === 'delivered';
+    if (needsOtp && !/^\d{4}$/.test(otpCode.trim())) {
+      setActionError('Enter the 4-digit OTP code from the customer.');
+      return;
+    }
+
     setUpdating(true);
     setActionError('');
     try {
       const res = await api.patch(`/api/v1/orders/${orderId}/status`, {
         status: action.nextStatus,
         ...(note.trim() ? { note: note.trim() } : {}),
+        ...(needsOtp ? { otp: otpCode.trim() } : {}),
       });
       setOrder(res.data.order);
       setNote('');
+      setOtpCode('');
+      setOtpLocked(false);
+      setAttemptsRemaining(null);
     } catch (updateError) {
-      setActionError(describeApiError(updateError));
+      const body = updateError?.response?.data;
+      const code = body?.error?.code;
+      if (code === 'OTP_LOCKED') {
+        setOtpLocked(true);
+        setAttemptsRemaining(0);
+      }
+      if (code === 'OTP_INVALID' && typeof body?.error?.details?.attemptsRemaining === 'number') {
+        setAttemptsRemaining(body.error.details.attemptsRemaining);
+      }
+      setActionError(body?.error?.message || describeApiError(updateError));
     } finally {
       setUpdating(false);
     }
@@ -242,6 +267,29 @@ export default function OrderDetailPage() {
                   This will move the order to <strong>{statusLabel(nextAction.nextStatus)}</strong>{' '}
                   and notify the customer.
                 </p>
+                {(nextAction.nextStatus === 'picked_up' || nextAction.nextStatus === 'delivered') && (
+                  <label className="field">
+                    <span>{nextAction.nextStatus === 'picked_up' ? 'Pickup OTP (from customer)' : 'Delivery OTP (from customer)'}</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="\d{4}"
+                      maxLength={4}
+                      value={otpCode}
+                      onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                      placeholder="4-digit code"
+                      disabled={otpLocked}
+                      aria-label="4-digit OTP code"
+                    />
+                    <span className="muted small">
+                      {otpLocked
+                        ? 'OTP locked after too many wrong attempts. Ask admin to override.'
+                        : attemptsRemaining != null
+                          ? `${attemptsRemaining} attempt(s) left.`
+                          : 'Ask the customer for the code shown in their app.'}
+                    </span>
+                  </label>
+                )}
                 <label className="field">
                   <span>Note for the timeline (optional)</span>
                   <input
@@ -256,7 +304,7 @@ export default function OrderDetailPage() {
                   type="button"
                   className="btn btn-primary btn-block"
                   onClick={handleAdvance}
-                  disabled={updating}
+                  disabled={updating || (otpLocked && (nextAction.nextStatus === 'picked_up' || nextAction.nextStatus === 'delivered'))}
                 >
                   {updating ? 'Updating...' : nextAction.label}
                 </button>

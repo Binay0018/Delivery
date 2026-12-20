@@ -9,6 +9,7 @@ import {
   updateUserRole,
 } from '../controllers/admin.controller.js';
 import { listDriverLocations } from '../controllers/location.controller.js';
+import { overrideOrderOtp } from '../controllers/phase3.controller.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
 import {
@@ -24,6 +25,7 @@ import {
 } from '../validators/driver.validator.js';
 import { driverLocationsQuerySchema } from '../validators/location.validator.js';
 import { orderIdParamsSchema } from '../validators/order.validator.js';
+import { otpOverrideSchema } from '../validators/phase3.validator.js';
 
 const router = Router();
 
@@ -58,6 +60,13 @@ router.post(
   '/orders/:orderId/dispatch',
   validate({ params: orderIdParamsSchema }),
   triggerOrderDispatch,
+);
+
+// Unlock/override a locked OTP with a reason (logged to status history).
+router.post(
+  '/orders/:orderId/otp/override',
+  validate({ params: orderIdParamsSchema, body: otpOverrideSchema }),
+  overrideOrderOtp,
 );
 
 // Live map of the latest shared location per driver.

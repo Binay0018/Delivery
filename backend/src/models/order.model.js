@@ -121,11 +121,14 @@ const paymentSchema = new mongoose.Schema(
 
 const otpEntrySchema = new mongoose.Schema(
   {
-    codeHash: { type: String, default: null },
-    expiresAt: { type: Date, default: null },
-    attempts: { type: Number, default: 0, min: 0 },
+    // No plaintext/hashed code stored. The 4-digit code is derived as
+    // HMAC-SHA256(OTP_SECRET, orderId + purpose + nonce) mod 10000 so the
+    // customer can see it and the server can verify without storing it.
+    nonce: { type: String, default: null },
+    attemptCount: { type: Number, default: 0, min: 0 },
+    lockedAt: { type: Date, default: null },
     verifiedAt: { type: Date, default: null },
-    lastSentAt: { type: Date, default: null },
+    createdAt: { type: Date, default: null },
   },
   { _id: false },
 );

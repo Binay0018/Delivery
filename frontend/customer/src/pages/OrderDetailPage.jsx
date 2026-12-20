@@ -22,6 +22,7 @@ export default function OrderDetailPage() {
   const { socket } = useAuth();
   const [order, setOrder] = useState(null);
   const [driverLocation, setDriverLocation] = useState(null);
+  const [otp, setOtp] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -65,6 +66,22 @@ export default function OrderDetailPage() {
       cancelled = true;
     };
   }, [orderId]);
+
+  useEffect(() => {
+    if (!order) return;
+    const active = ['assigned', 'picked_up', 'in_transit'].includes(order.status);
+    if (!active) { setOtp(null); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await api.get(`/api/v1/orders/${orderId}/otp`);
+        if (!cancelled) setOtp(res.data.otp);
+      } catch {
+        if (!cancelled) setOtp(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [order?.status, orderId, order?.updatedAt]);
 
   useEffect(() => {
     if (!socket || !orderId) return undefined;
@@ -215,6 +232,15 @@ export default function OrderDetailPage() {
               {cancelling ? 'Cancelling...' : 'Cancel'}
             </button>
           </div>
+        </section>
+      )}
+
+      {otp && ['assigned', 'picked_up', 'in_transit'].includes(order.status) && (
+        <section className="card" aria-label="Delivery OTP">
+          <p className="eyebrow">{otp.purpose === 'pickup' ? 'Pickup OTP' : 'Delivery OTP'}</p>
+          <h2 style={{ letterSpacing: '0.2em', fontSize: '2rem', margin: '8px 0' }}>{otp.code}</h2>
+          <p className="muted">Share this code with the driver only at {otp.purpose}. Do not share it before then.</p>
+          {otp.locked && <p className="form-error" role="alert">OTP is locked due to too many wrong attempts. Contact support/admin.</p>}
         </section>
       )}
 

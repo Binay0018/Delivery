@@ -12,6 +12,9 @@ import {
 import { ROLES } from '../constants/roles.js';
 import { ORDER_EVENT_NAMES, orderEvents } from '../events/orderEvents.js';
 import { PAYMENT_METHOD, PAYMENT_STATUS } from '../constants/payment.js';
+import { assertAndConsumeOtpForTransition, ensureOtpIssued, issueOrderOtp, otpVerifiedSet, purposeForStatus, sendOtpSms } from './otp.service.js';
+import { haversineMeters } from '../utils/geo.js';
+import { DriverLocation } from '../models/driverLocation.model.js';
 import { DriverProfile } from '../models/driverProfile.model.js';
 import { Order } from '../models/order.model.js';
 import { Earning } from '../models/earning.model.js';
@@ -344,12 +347,82 @@ export async function assignDriver({ actor, orderId, driverId }) {
     now,
   }).catch((error) => console.error('[dispatch] failed to cancel offers:', error));
 
+  // Issue pickup OTP (server-generated; customer sees it via app/SMS mock).
+  try {
+    ensureOtpIssued(updated, 'pickup', { regenerate: true });
+    await Order.updateOne({ _id: updated._id }, {
+      $set: {
+        'otp.pickup.nonce': updated.otp.pickup.nonce,
+        'otp.pickup.attemptCount': 0,
+        'otp.pickup.lockedAt': null,
+        'otp.pickup.verifiedAt': null,
+        'otp.pickup.createdAt': updated.otp.pickup.createdAt,
+      },
+    });
+    await sendOtpSms({ order: updated, purpose: 'pickup' });
+  } catch (error) {
+    console.error('[otp] failed to issue pickup OTP:', error);
+  }
+
   await deleteKey(orderDetailCacheKey(updated._id));
   emitOrderUpdated('assigned', updated, actor._id);
   return updated;
 }
 
-export async function updateOrderStatus({ actor, orderId, toStatus, note }) {
+async function assertGeofenceForStatus({ order, toStatus, actor, adminOverrideReason }) {
+  const isAdminOverride =
+    actor.role === ROLES.ADMIN &&
+    typeof adminOverrideReason === 'string' &&
+    adminOverrideReason.trim().length >= 3;
+  if (isAdminOverride) return { overridden: true };
+
+  const target =
+    toStatus === ORDER_STATUS.PICKED_UP
+      ? order.pickup
+      : toStatus === ORDER_STATUS.DELIVERED
+        ? order.dropoff
+        : null;
+  if (!target || target.lat == null || target.lng == null) return { skipped: true };
+
+  const driverId = order.driver?._id ?? order.driver;
+  if (!driverId) throw ApiError.conflict('ORDER_NO_DRIVER', 'Order has no assigned driver');
+
+  let latest = await DriverLocation.findOne({ driver: driverId }).lean();
+  if (!latest) {
+    const { LocationPing } = await import('../models/locationPing.model.js');
+    const ping = await LocationPing.findOne({ driver: driverId, order: order._id }).sort({ recordedAt: -1, _id: -1 }).lean();
+    if (ping) latest = { ...ping, updatedAt: ping.recordedAt };
+  }
+
+  if (!latest?.location?.coordinates) {
+    throw new ApiError(422, 'GEOFENCE_VIOLATION', 'Driver location is required before this status update', { reason: 'missing_location' });
+  }
+
+  const updatedAt = new Date(latest.updatedAt || latest.recordedAt || 0);
+  const ageSeconds = (Date.now() - updatedAt.getTime()) / 1000;
+  if (Number.isNaN(updatedAt.getTime()) || ageSeconds > env.DISPATCH_PRESENCE_TTL_SECONDS) {
+    throw new ApiError(422, 'GEOFENCE_VIOLATION', 'Driver location is stale; share a fresh location before this status update', {
+      reason: 'stale_location',
+      ageSeconds: Math.round(ageSeconds),
+      maxAgeSeconds: env.DISPATCH_PRESENCE_TTL_SECONDS,
+    });
+  }
+
+  const [lng, lat] = latest.location.coordinates;
+  const distanceMeters = Math.round(haversineMeters({ lat, lng }, { lat: target.lat, lng: target.lng }));
+  if (distanceMeters > env.GEOFENCE_RADIUS_METERS) {
+    const pointName = toStatus === ORDER_STATUS.PICKED_UP ? 'pickup point' : 'drop point';
+    throw new ApiError(422, 'GEOFENCE_VIOLATION', `You are ${distanceMeters} m from the ${pointName}. Move within ${env.GEOFENCE_RADIUS_METERS} m to continue.`, {
+      distanceMeters,
+      radiusMeters: env.GEOFENCE_RADIUS_METERS,
+      target: toStatus === ORDER_STATUS.PICKED_UP ? 'pickup' : 'drop',
+    });
+  }
+
+  return { distanceMeters };
+}
+
+export async function updateOrderStatus({ actor, orderId, toStatus, note, otp, adminOverrideReason }) {
   const order = await findOrderOrThrow(orderId);
 
   if (actor.role === ROLES.DRIVER && !sameId(order.driver, actor._id)) {
@@ -363,11 +436,48 @@ export async function updateOrderStatus({ actor, orderId, toStatus, note }) {
   assertRoleAllowed(order, toStatus, actor.role);
 
   const now = new Date();
+  const overrideReason =
+    typeof adminOverrideReason === 'string' && adminOverrideReason.trim().length >= 3
+      ? adminOverrideReason.trim()
+      : actor.role === ROLES.ADMIN && typeof note === 'string' && note.trim().length >= 3
+        ? note.trim()
+        : actor.role === ROLES.ADMIN
+          ? 'Admin operational override'
+          : '';
+  const isAdminOverride = actor.role === ROLES.ADMIN && overrideReason.length >= 3;
+
+  // Geofence gate for pickup/delivery (driver location must be near target).
+  if ([ORDER_STATUS.PICKED_UP, ORDER_STATUS.DELIVERED].includes(toStatus)) {
+    await assertGeofenceForStatus({ order, toStatus, actor, adminOverrideReason: overrideReason });
+  }
+
+  // OTP gate (hard): wrong code never changes status.
+  let otpPurpose = null;
+  if ([ORDER_STATUS.PICKED_UP, ORDER_STATUS.DELIVERED].includes(toStatus)) {
+    otpPurpose = purposeForStatus(toStatus);
+    if (!isAdminOverride) {
+      await assertAndConsumeOtpForTransition({ order, toStatus, otp });
+    }
+  }
+
   const setFields = { status: toStatus };
   const timestampField = TIMESTAMP_FIELD_BY_STATUS[toStatus];
   if (timestampField) {
     setFields[timestampField] = now;
   }
+  if (otpPurpose && !isAdminOverride) {
+    Object.assign(setFields, otpVerifiedSet(otpPurpose, now));
+  }
+  if (otpPurpose && isAdminOverride) {
+    // Admin reason-logged override: mark verified/unlocked as part of same transition.
+    setFields[`otp.${otpPurpose}.verifiedAt`] = now;
+    setFields[`otp.${otpPurpose}.lockedAt`] = null;
+    setFields[`otp.${otpPurpose}.attemptCount`] = 0;
+  }
+
+  const historyNote = isAdminOverride
+    ? `[ADMIN OVERRIDE${otpPurpose ? ` OTP:${otpPurpose}` : ''}] ${String(overrideReason).trim().slice(0, 260)}${note && note.trim() !== String(overrideReason).trim() ? ` | ${note}` : ''}`
+    : (note ?? null);
 
   // Conditional update prevents two concurrent requests from both applying
   // the same transition (e.g. double "delivered" writes).
@@ -380,7 +490,7 @@ export async function updateOrderStatus({ actor, orderId, toStatus, note }) {
           status: toStatus,
           changedBy: actor._id,
           changedAt: now,
-          note: note ?? null,
+          note: historyNote,
         },
       },
     },
@@ -389,6 +499,27 @@ export async function updateOrderStatus({ actor, orderId, toStatus, note }) {
 
   if (!updated) {
     throw concurrentChangeError(order.status, toStatus);
+  }
+
+  if (toStatus === ORDER_STATUS.PICKED_UP) {
+    try {
+      ensureOtpIssued(updated, 'delivery', { regenerate: true });
+      await Order.updateOne(
+        { _id: updated._id },
+        {
+          $set: {
+            'otp.delivery.nonce': updated.otp.delivery.nonce,
+            'otp.delivery.attemptCount': 0,
+            'otp.delivery.lockedAt': null,
+            'otp.delivery.verifiedAt': null,
+            'otp.delivery.createdAt': updated.otp.delivery.createdAt,
+          },
+        },
+      );
+      await sendOtpSms({ order: updated, purpose: 'delivery' });
+    } catch (error) {
+      console.error('[otp] failed to issue delivery OTP:', error);
+    }
   }
 
   if (toStatus === ORDER_STATUS.DELIVERED) {

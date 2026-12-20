@@ -156,6 +156,11 @@ const envSchema = z
     // Local storage provider root. Relative paths resolve against backend/.
     UPLOAD_DIR: z.string().trim().min(1).max(300).default('uploads'),
 
+    // OTP/geofence/safety controls (Phase 3a)
+    OTP_SECRET: z.preprocess(blankToUndefined, z.string().min(16).max(200).optional()),
+    GEOFENCE_RADIUS_METERS: z.coerce.number().int().min(20).max(5000).default(300),
+    MAX_PLAUSIBLE_SPEED_KPH: z.coerce.number().int().min(10).max(400).default(120),
+
     // Set true only behind a trusted reverse proxy (correct client IPs for rate limiting).
     TRUST_PROXY: booleanFromString(false),
 
@@ -205,6 +210,14 @@ const envSchema = z
         message: `${missing.missingEnvVar} is required when ${missing.envVar}=${missing.selected}`,
       });
     }
+
+    if (data.NODE_ENV === 'production' && !data.OTP_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['OTP_SECRET'],
+        message: 'OTP_SECRET is required in production',
+      });
+    }
   });
 
 const parsed = envSchema.safeParse(process.env);
@@ -213,4 +226,10 @@ if (!parsed.success) {
   throw new Error(`Invalid environment configuration:\n${z.prettifyError(parsed.error)}`);
 }
 
-export const env = Object.freeze(parsed.data);
+const envData = { ...parsed.data };
+if (!envData.OTP_SECRET) {
+  // Dev/test fallback only (production is blocked by schema refine).
+  envData.OTP_SECRET = `dev-only-otp-secret-${envData.NODE_ENV}`;
+}
+
+export const env = Object.freeze(envData);

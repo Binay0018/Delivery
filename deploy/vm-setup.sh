@@ -4,9 +4,9 @@
 # Run with sudo from the deploy user's SSH session:
 #   sudo bash ./vm-setup.sh
 #
-# Defaults: DEPLOY_USER=${SUDO_USER:-ubuntu}, DEPLOY_PATH=/opt/livetrack.
+# Defaults: DEPLOY_USER=${SUDO_USER:-ubuntu}, DEPLOY_PATH=/opt/bhejodost.
 # Optional override:
-#   sudo env DEPLOY_USER=ubuntu DEPLOY_PATH=/opt/livetrack bash ./vm-setup.sh
+#   sudo env DEPLOY_USER=ubuntu DEPLOY_PATH=/opt/bhejodost bash ./vm-setup.sh
 #
 # Installs Docker Engine + Compose plugin from Docker's apt repository, adds the
 # deploy user to the docker group, creates the deployment directory, and enables
@@ -21,7 +21,7 @@ if [ "${EUID:-$(id -u)}" -ne 0 ]; then
 fi
 
 DEPLOY_USER="${DEPLOY_USER:-${SUDO_USER:-ubuntu}}"
-DEPLOY_PATH="${DEPLOY_PATH:-/opt/livetrack}"
+DEPLOY_PATH="${DEPLOY_PATH:-/opt/bhejodost}"
 
 [ -r /etc/os-release ] || {
   echo "Cannot read /etc/os-release; Ubuntu/Debian required." >&2

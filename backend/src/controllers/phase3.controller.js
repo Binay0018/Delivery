@@ -1,5 +1,5 @@
 import { createPaymentIntent, confirmMockPayment, markCodCollected } from '../services/payment.service.js';
-import { sendOrderOtp, verifyOrderOtp } from '../services/otp.service.js';
+import { getCurrentOrderOtpForCustomer, adminOverrideOrderOtp } from '../services/otp.service.js';
 import { Earning } from '../models/earning.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ROLES } from '../constants/roles.js';
@@ -19,13 +19,18 @@ export async function collectCod(req, res) {
   res.status(200).json({ success: true, data: { order } });
 }
 
-export async function sendOtp(req, res) {
-  const result = await sendOrderOtp({ actor: req.user, orderId: req.validated.params.orderId, purpose: req.validated.body.purpose });
-  res.status(200).json({ success: true, data: result });
+export async function getOrderOtp(req, res) {
+  const otp = await getCurrentOrderOtpForCustomer({ actor: req.user, orderId: req.validated.params.orderId });
+  res.status(200).json({ success: true, data: { otp } });
 }
 
-export async function verifyOtp(req, res) {
-  const result = await verifyOrderOtp({ actor: req.user, orderId: req.validated.params.orderId, purpose: req.validated.body.purpose, code: req.validated.body.code });
+export async function overrideOrderOtp(req, res) {
+  const result = await adminOverrideOrderOtp({
+    actor: req.user,
+    orderId: req.validated.params.orderId,
+    purpose: req.validated.body.purpose,
+    reason: req.validated.body.reason,
+  });
   res.status(200).json({ success: true, data: result });
 }
 

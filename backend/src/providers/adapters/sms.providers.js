@@ -1,4 +1,5 @@
 import { ExternalServiceError, requestExternal } from '../../services/externalHttp.service.js';
+import { MessageOutbox } from '../../models/messageOutbox.model.js';
 
 export function createMockSmsProvider() {
   return {
@@ -7,11 +8,19 @@ export function createMockSmsProvider() {
     async ping() {
       return {
         ok: true,
-        detail: 'mock SMS ready (OTPs logged and shown in the local demo UI)',
+        detail: 'mock SMS ready (OTPs logged and stored in message outbox)',
       };
     },
     async sendOtp({ to, code, purpose, orderNumber }) {
-      console.log(`[sms:mock] OTP ${purpose} for ${orderNumber} to ${to || 'unknown'}: ${code}`);
+      const body = `BhejoDost ${purpose} OTP for ${orderNumber}: ${code}. Share only with the driver at ${purpose}.`;
+      console.log(`[sms:mock] ${body}`);
+      await MessageOutbox.create({
+        channel: 'sms',
+        provider: 'mock',
+        to: to || null,
+        body,
+        meta: { purpose, orderNumber, code },
+      }).catch(() => {});
       return { ok: true, provider: 'mock', messageId: `mock_sms_${Date.now()}` };
     },
   };

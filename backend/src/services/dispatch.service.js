@@ -15,6 +15,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { haversineMeters } from '../utils/geo.js';
 import { idOf } from '../utils/ids.js';
 import { deleteKey } from './cache.service.js';
+import { ensureOtpIssued, sendOtpSms } from './otp.service.js';
 
 export const ORDER_POPULATE = [
   { path: 'customer', select: 'name email role' },
@@ -472,6 +473,26 @@ export async function acceptOffer({ actor, offerId, now = new Date() }) {
     if (cancelled) emitOfferUpdated('cancelled', cancelled);
 
     throw pendingOfferConflict();
+  }
+
+  // Issue pickup OTP (server-generated; customer can view in app / mock SMS).
+  try {
+    ensureOtpIssued(order, 'pickup', { regenerate: true });
+    await Order.updateOne(
+      { _id: order._id },
+      {
+        $set: {
+          'otp.pickup.nonce': order.otp.pickup.nonce,
+          'otp.pickup.attemptCount': 0,
+          'otp.pickup.lockedAt': null,
+          'otp.pickup.verifiedAt': null,
+          'otp.pickup.createdAt': order.otp.pickup.createdAt,
+        },
+      },
+    );
+    await sendOtpSms({ order, purpose: 'pickup' });
+  } catch (error) {
+    console.error('[otp] failed to issue pickup OTP on accept:', error);
   }
 
   // The winner's order assignment is now durable; cancel competing offers so

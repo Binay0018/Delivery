@@ -8,8 +8,11 @@ import { LocationPing } from '../models/locationPing.model.js';
 import { Order } from '../models/order.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import { idOf, sameId } from '../utils/ids.js';
+import { haversineMeters } from '../utils/geo.js';
 import { deleteKey, getJson, setJson } from './cache.service.js';
 import { getOrderForUser } from './order.service.js';
+
+let rejectedPlausibilityCount = 0;
 
 const latestLocationCacheKey = (orderId) => `order:latest-location:${idOf(orderId)}`;
 
@@ -110,6 +113,37 @@ export async function recordDriverLocation({ actor, orderId, input }) {
     heading: input.heading ?? null,
     speedKph: input.speedKph ?? null,
   };
+
+  // GPS plausibility guard: reject impossible jumps (do not persist/broadcast).
+  const previous = await DriverLocation.findOne({ driver: actor._id }).lean();
+  if (previous?.location?.coordinates && previous.updatedAt) {
+    const prevAt = new Date(previous.updatedAt);
+    const deltaSeconds = (recordedAt.getTime() - prevAt.getTime()) / 1000;
+    const ageSeconds = deltaSeconds;
+    const prevIsFreshEnough = ageSeconds <= 10 * 60;
+    if (prevIsFreshEnough && deltaSeconds >= 1) {
+      const [prevLng, prevLat] = previous.location.coordinates;
+      const distanceMeters = haversineMeters({ lat: prevLat, lng: prevLng }, { lat: input.lat, lng: input.lng });
+      const speedKph = (distanceMeters / 1000) / (deltaSeconds / 3600);
+      if (speedKph > env.MAX_PLAUSIBLE_SPEED_KPH) {
+        rejectedPlausibilityCount += 1;
+        console.warn('[location] rejected implausible ping', {
+          driverId: actor._id.toString(),
+          distanceMeters: Math.round(distanceMeters),
+          deltaSeconds: Math.round(deltaSeconds),
+          speedKph: Math.round(speedKph),
+          maxKph: env.MAX_PLAUSIBLE_SPEED_KPH,
+          rejectedPlausibilityCount,
+        });
+        throw new ApiError(422, 'IMPLAUSIBLE_LOCATION', 'Location update rejected as implausible', {
+          speedKph: Math.round(speedKph),
+          maxKph: env.MAX_PLAUSIBLE_SPEED_KPH,
+          distanceMeters: Math.round(distanceMeters),
+          deltaSeconds: Math.round(deltaSeconds),
+        });
+      }
+    }
+  }
 
   const ping = await LocationPing.create({
     driver: actor._id,

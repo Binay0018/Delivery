@@ -2,8 +2,11 @@ import { jest } from '@jest/globals';
 import bcrypt from 'bcryptjs';
 import { ORDER_STATUS } from '../src/constants/orderStatus.js';
 import { ROLES } from '../src/constants/roles.js';
+import { DriverLocation } from '../src/models/driverLocation.model.js';
 import { Notification } from '../src/models/notification.model.js';
+import { Order } from '../src/models/order.model.js';
 import { User } from '../src/models/user.model.js';
+import { deriveOrderOtp } from '../src/services/otp.service.js';
 import { clearTestDb, connectTestDb, disconnectTestDb } from './helpers/db.js';
 import { DEFAULT_PASSWORD, api } from './helpers/http.js';
 import { ensureApprovedDriverProfile } from './helpers/driver.js';
@@ -60,10 +63,28 @@ async function assignOrder(adminToken, orderId, driverId) {
 }
 
 async function updateOrderStatus(driverToken, orderId, status) {
+  const body = { status };
+  if ((status === ORDER_STATUS.PICKED_UP || status === ORDER_STATUS.DELIVERED)) {
+    const order = await Order.findById(orderId).lean();
+    if (order) {
+      const purpose = status === ORDER_STATUS.PICKED_UP ? 'pickup' : 'delivery';
+      const nonce = order.otp?.[purpose]?.nonce;
+      if (nonce) body.otp = deriveOrderOtp({ orderId: String(orderId), purpose, nonce });
+      const target = status === ORDER_STATUS.PICKED_UP ? order.pickup : order.dropoff;
+      const driverId = order.driver;
+      if (driverId && target?.lat != null && target?.lng != null) {
+        await DriverLocation.findOneAndUpdate(
+          { driver: driverId },
+          { $set: { order: order._id, location: { type: 'Point', coordinates: [target.lng, target.lat] }, updatedAt: new Date() } },
+          { upsert: true },
+        );
+      }
+    }
+  }
   const res = await api()
     .patch(`/api/v1/orders/${orderId}/status`)
     .set(bearer(driverToken))
-    .send({ status });
+    .send(body);
   expect(res.status).toBe(200);
   return res.body.data.order;
 }

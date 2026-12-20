@@ -3857,3 +3857,47 @@ sequenceDiagram
 - Minimal Phase 3 slice (backend-first). No full payment gateway/webhook flow, no driver UI for OTP/payment/earnings, no refunds/payouts, no dispute workflow.
 - OTP is not yet enforced as a mandatory gate inside status transition (endpoints exist; enforcement can be added next).
 
+
+---
+
+## Phase 3a (correction): Server-issued OTP, geofence, GPS plausibility
+
+### What changed
+- **OTP redesign (replaced driver-triggered send/verify):** server generates pickup OTP when order becomes ssigned, delivery OTP when it becomes picked_up. Driver never requests or sees OTP; customer app is the main channel. Mock SMS also logs + writes to MessageOutbox (no real SMS).
+- **No plaintext / no stored code:** each purpose stores only 
+once, ttemptCount, lockedAt, erifiedAt, createdAt. The 4-digit code is derived as HMAC-SHA256(OTP_SECRET, "<orderId>:<purpose>:<nonce>") mapped to 4 digits (uint32(digest)%10000, zero-padded). The customer endpoint recomputes it; verification recomputes and compares with 	imingSafeEqual.
+- **Customer endpoint:** GET /api/v1/orders/:orderId/otp (customer only). Returns current code for active stage only: pickup while ssigned, delivery while picked_up/in_transit. Wrong role => 403, wrong stage => 409.
+- **Hard gate on status:** PATCH /api/v1/orders/:id/status requires otp for picked_up (pickup) and delivered (delivery). Verification happens before the atomic status update, so a wrong code never changes status. 5 wrong attempts lock the purpose => 423 OTP_LOCKED.
+- **Admin override:** POST /api/v1/admin/orders/:orderId/otp/override (reason required) unlocks/resets OTP and logs [OTP OVERRIDE:<purpose>] reason in statusHistory with admin id. Admin status updates may skip OTP/geofence only via reason-logged override (dminOverrideReason / logged admin override path).
+- **Geofence:** picked_up requires driver latest location within GEOFENCE_RADIUS_METERS (default 300m) of pickup; delivered requires same for drop. Uses latest DriverLocation (fallback latest ping). Rejects 422 GEOFENCE_VIOLATION with distance; rejects stale ping older than DISPATCH_PRESENCE_TTL_SECONDS. Admin override is reason-logged.
+- **GPS plausibility:** every ping (REST + socket share ecordDriverLocation) compares with previous driver ping. If implied speed > MAX_PLAUSIBLE_SPEED_KPH (default 120) reject 422 IMPLAUSIBLE_LOCATION and do not persist/broadcast. Ignored when previous ping older than 10 min or delta < 1s. Rejected count logged.
+- **UI:** customer order detail shows active OTP card (code + "share only at pickup/delivery", hidden after delivery). Driver order detail shows 4-digit OTP input for Confirm pickup/Mark delivered, attempts-left/locked state, and clear geofence error messages.
+
+### Security notes (interview)
+- **Derivation vs stored hash:** storing a hash would also avoid plaintext, but derivation from (secret, orderId, purpose, nonce) means no OTP value column exists at all; rotation is just a new nonce. Secret must be server-only (OTP_SECRET, required in prod).
+- **4-digit brute-force math:** 10,000 possible codes. With 5-attempt lockout, random guess success is 5/10,000 = 0.05% per issued OTP (and the OTP is stage-bound + order-bound). Lock forces admin intervention; attempts are counted server-side atomically.
+- **Geofence:** prevents "picked up/delivered" fraud from far away; stale-location rejection avoids trusting old coordinates.
+- **Plausibility:** protects route/history from teleport jumps; does not prove truth, just filters impossible telemetry.
+
+### Env/config added
+- OTP_SECRET (required in prod; dev default only outside prod)
+- GEOFENCE_RADIUS_METERS (default 300)
+- MAX_PLAUSIBLE_SPEED_KPH (default 120)
+
+### Verification (actual)
+- Backend: 
+pm --prefix backend test -> PASS (15 suites, 86 tests).
+- Frontend: 
+pm --prefix frontend test -> PASS (6 files, 23 tests).
+- Builds: 
+pm --prefix frontend run build:customer PASS; 
+pm --prefix frontend run build:driver PASS.
+- Compose: docker compose config --quiet PASS; docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production.example config --quiet PASS.
+- Providers: 
+pm run check:providers -> PASS (7/7 mock/local).
+- Live demo (real app + Mongo + HTTP): order assigned -> customer OTP shown; far pickup => 422 GEOFENCE_VIOLATION (11602 m); near pickup wrong OTP twice => 400 OTP_INVALID (attemptsRemaining 4,3); correct OTP => picked_up; delivery OTP rotated; wrong twice then correct => delivered.
+
+### Known limits
+- Admin override on status endpoint is reason-logged (supports dminOverrideReason/admin reason path); UI has no admin override button.
+- GPS plausibility uses straight-line speed threshold (not road/path-aware); good enough as a guardrail.
+- No rate-limit specific to OTP endpoint beyond global controls; lockout is the primary brute-force control.

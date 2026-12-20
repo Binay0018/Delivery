@@ -64,6 +64,8 @@ export async function updateOrderStatus(req, res) {
     orderId: req.validated.params.orderId,
     toStatus: req.validated.body.status,
     note: req.validated.body.note,
+    otp: req.validated.body.otp,
+    adminOverrideReason: req.validated.body.adminOverrideReason,
   });
 
   return res.status(200).json({

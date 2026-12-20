@@ -10,7 +10,9 @@ import { ROLES } from '../src/constants/roles.js';
 import { DriverLocation } from '../src/models/driverLocation.model.js';
 import { LocationPing } from '../src/models/locationPing.model.js';
 import { Notification } from '../src/models/notification.model.js';
+import { Order } from '../src/models/order.model.js';
 import { User } from '../src/models/user.model.js';
+import { deriveOrderOtp } from '../src/services/otp.service.js';
 import { closeSocketServer, initSocketServer } from '../src/realtime/socket.js';
 import { clearTestDb, connectTestDb, disconnectTestDb } from './helpers/db.js';
 import { DEFAULT_PASSWORD, api } from './helpers/http.js';
@@ -83,11 +85,29 @@ async function assignDriver(adminToken, orderId, driverId) {
   return res.body.data.order;
 }
 
-function updateOrderStatus(token, orderId, status) {
+async function updateOrderStatus(token, orderId, status) {
+  const body = { status };
+  if ((status === ORDER_STATUS.PICKED_UP || status === ORDER_STATUS.DELIVERED)) {
+    const order = await Order.findById(orderId).lean();
+    if (order) {
+      const purpose = status === ORDER_STATUS.PICKED_UP ? 'pickup' : 'delivery';
+      const nonce = order.otp?.[purpose]?.nonce;
+      if (nonce) body.otp = deriveOrderOtp({ orderId: String(orderId), purpose, nonce });
+      const target = status === ORDER_STATUS.PICKED_UP ? order.pickup : order.dropoff;
+      const driverId = order.driver;
+      if (driverId && target?.lat != null && target?.lng != null) {
+        await DriverLocation.findOneAndUpdate(
+          { driver: driverId },
+          { $set: { order: order._id, location: { type: 'Point', coordinates: [target.lng, target.lat] }, updatedAt: new Date() } },
+          { upsert: true },
+        );
+      }
+    }
+  }
   return api()
     .patch(`/api/v1/orders/${orderId}/status`)
     .set(authHeaders(token))
-    .send({ status });
+    .send(body);
 }
 
 function postLocation(token, orderId, body) {

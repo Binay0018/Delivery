@@ -5,11 +5,11 @@
 #   ./backup.sh
 #
 # Optional environment:
-#   BACKUP_DIR=/opt/livetrack/backups
+#   BACKUP_DIR=/opt/bhejodost/backups
 #   BACKUP_RETENTION_DAYS=7
 #
 # Example root cron entry (run daily at 02:15, log to journald):
-#   15 2 * * * cd /opt/livetrack && ./backup.sh >> /var/log/livetrack-backup.log 2>&1
+#   15 2 * * * cd /opt/bhejodost && ./backup.sh >> /var/log/bhejodost-backup.log 2>&1
 #
 # For managed databases, use the provider's automated backup/PITR instead.
 # Also snapshot the VM disk or enable provider volume snapshots for Redis AOF
