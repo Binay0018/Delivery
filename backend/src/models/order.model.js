@@ -116,6 +116,8 @@ const paymentSchema = new mongoose.Schema(
     provider: { type: String, default: 'mock' },
     providerRef: { type: String, default: null },
     paidAt: { type: Date, default: null },
+    refundPaise: { type: Number, min: 0, default: 0 },
+    refundRef: { type: String, default: null },
   },
   { _id: false },
 );
@@ -287,6 +289,7 @@ const orderSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    cancellationFeePaise: { type: Number, min: 0, default: 0 },
     cancellationReason: {
       type: String,
       trim: true,

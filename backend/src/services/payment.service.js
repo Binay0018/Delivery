@@ -63,7 +63,7 @@ async function syncOrderPaymentSummary(order, payment) {
     method: payment.method === 'online' ? 'online' : PAYMENT_METHOD.COD,
     status: payment.status === 'paid' ? PAYMENT_STATUS.PAID
       : payment.status === 'refunded' ? PAYMENT_STATUS.REFUNDED
-      : payment.status === 'partially_refunded' ? PAYMENT_STATUS.REFUNDED
+      : payment.status === 'partially_refunded' ? PAYMENT_STATUS.PARTIALLY_REFUNDED
       : payment.status === 'failed' ? PAYMENT_STATUS.FAILED
       : PAYMENT_STATUS.PENDING,
     amountPaise: payment.amountPaise,
@@ -72,6 +72,8 @@ async function syncOrderPaymentSummary(order, payment) {
     provider: payment.provider,
     providerRef: payment.providerPaymentId || payment.providerOrderId || null,
     paidAt: payment.status === 'paid' ? (order.payment?.paidAt || new Date()) : (order.payment?.paidAt || null),
+    refundPaise: payment.refundedPaise || 0,
+    refundRef: payment.providerRefundId || null,
   };
   await order.save();
 }

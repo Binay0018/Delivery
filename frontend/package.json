@@ -16,7 +16,10 @@
     "preview:customer": "vite preview --config vite.customer.config.js",
     "preview:driver": "vite preview --config vite.driver.config.js",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "dev:admin": "vite --config vite.admin.config.js",
+    "build:admin": "vite build --config vite.admin.config.js",
+    "preview:admin": "vite preview --config vite.admin.config.js"
   },
   "dependencies": {
     "leaflet": "^1.9.4",

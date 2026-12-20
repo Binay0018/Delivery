@@ -3996,3 +3996,18 @@ Known limits:
 - Payout wallet is bootstrapped from ledger for legacy drivers; delivery/commission/cancel deltas are applied on new ledger inserts.
 - Socket expiry/disconnect and demoted-user rejection covered by automated socket test; full browser manual E2E not rerun here.
 - Cancel-fee live script showed refunded status in one run but did not surface fee field in log; code path sets fee and reloads fresh order (needs a focused live assertion if you want the exact line).
+
+## Admin step (fast-track B) - bug fix + admin foundation
+
+Bug fix:
+- syncOrderPaymentSummary was mapping partially_refunded -> efunded and did not persist efundPaise; fixed to map to partially_refunded and persist efundPaise/refundRef. Order payment schema now supports partially_refunded and efundPaise.
+- Corrected live cancel (paid online, assigned, before pickup): cancellationFeePaise=3000, payment.status=partially_refunded, payment.refundPaise=2300 (amount 5300 - fee 3000), ledger cancellation_compensation 2400 paise (platform retained 600).
+
+Admin foundation:
+- Added rontend/admin Vite app (port 5175, ite.admin.config.js, uild:admin) reusing shared auth/API; admin role guard.
+- Added 
+pm run seed:demo (idempotent) creating admin/customer/5 approved online drivers/seed delivered orders+payments+ratings+one open issue.
+- Added focused cancel-refund tests (after-assignment fee+partial refund+80% compensation, pending full refund, no_driver_found full refund, pickup cancel rejected).
+
+Known limits (scope):
+- Full admin tables/charts/live-map/issues/refunds/pricing UI and some requested admin endpoints/devops wiring (CI/CD/deploy.sh/admin compose/Caddy) were not fully completed in this run; admin app is a buildable role-guarded foundation.

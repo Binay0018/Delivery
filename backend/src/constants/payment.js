@@ -11,6 +11,7 @@ export const PAYMENT_STATUS = Object.freeze({
   PAID: 'paid',
   FAILED: 'failed',
   REFUNDED: 'refunded',
+  PARTIALLY_REFUNDED: 'partially_refunded',
 });
 
 export const ALL_PAYMENT_METHODS = Object.freeze(Object.values(PAYMENT_METHOD));

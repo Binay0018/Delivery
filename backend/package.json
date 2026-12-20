@@ -16,7 +16,8 @@
     "verify:redis": "node scripts/verifyRedis.js",
     "seed:admin": "node scripts/seedAdmin.js",
     "check:providers": "node scripts/checkProviders.js",
-    "simulate:drivers": "node scripts/simulateDrivers.js"
+    "simulate:drivers": "node scripts/simulateDrivers.js",
+    "seed:demo": "node scripts/seedDemo.js"
   },
   "dependencies": {
     "@socket.io/redis-adapter": "^8.3.0",
