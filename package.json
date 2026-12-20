@@ -18,7 +18,16 @@
     "simulate:drivers": "npm --prefix backend run simulate:drivers --",
     "dev:customer": "npm --prefix frontend run dev:customer",
     "dev:driver": "npm --prefix frontend run dev:driver",
+    "dev:admin": "npm --prefix frontend run dev:admin",
+    "dev:all": "node scripts/dev-all.mjs",
+    "stop:all": "node scripts/stop-all.mjs",
+    "smoke": "node scripts/smoke-e2e.mjs",
     "build:frontend": "npm --prefix frontend run build",
     "test:frontend": "npm --prefix frontend test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "playwright": "^1.66.1",
+    "socket.io-client": "^4.8.4"
   }
 }

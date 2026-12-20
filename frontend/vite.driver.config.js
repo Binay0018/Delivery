@@ -17,6 +17,7 @@ export default defineConfig(({ mode }) => ({
   },
   server: {
     port: 5174,
+    host: true,
     strictPort: true,
     fs: {
       allow: [rootDir],
