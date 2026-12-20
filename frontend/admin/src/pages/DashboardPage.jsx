@@ -4,8 +4,8 @@ import { api, describeApiError } from '@shared/api.js';
 import { ErrorState } from '../components/ui.jsx';
 import { BarChart, LineChart } from '../components/Charts.jsx';
 
-function rangeToFrom(days) {
-  const to = new Date();
+export function rangeToFrom(days, now = new Date()) {
+  const to = new Date(now);
   const from = new Date(to.getTime() - days * 24 * 60 * 60 * 1000);
   return { from: from.toISOString(), to: to.toISOString() };
 }
