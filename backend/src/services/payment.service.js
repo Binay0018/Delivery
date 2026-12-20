@@ -63,7 +63,11 @@ async function syncOrderPaymentSummary(order, payment) {
     method: payment.method === 'online' ? 'online' : PAYMENT_METHOD.COD,
     status: payment.status === 'paid' ? PAYMENT_STATUS.PAID
       : payment.status === 'refunded' ? PAYMENT_STATUS.REFUNDED
+<<<<<<< HEAD
       : payment.status === 'partially_refunded' ? PAYMENT_STATUS.PARTIALLY_REFUNDED
+=======
+      : payment.status === 'partially_refunded' ? PAYMENT_STATUS.REFUNDED
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
       : payment.status === 'failed' ? PAYMENT_STATUS.FAILED
       : PAYMENT_STATUS.PENDING,
     amountPaise: payment.amountPaise,
@@ -72,8 +76,11 @@ async function syncOrderPaymentSummary(order, payment) {
     provider: payment.provider,
     providerRef: payment.providerPaymentId || payment.providerOrderId || null,
     paidAt: payment.status === 'paid' ? (order.payment?.paidAt || new Date()) : (order.payment?.paidAt || null),
+<<<<<<< HEAD
     refundPaise: payment.refundedPaise || 0,
     refundRef: payment.providerRefundId || null,
+=======
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
   };
   await order.save();
 }
@@ -93,6 +100,7 @@ export async function createOrderPayment({ actor, orderId, method = 'online' }) 
     return { payment: active, order, replayed: true };
   }
 
+<<<<<<< HEAD
   const prev = await Payment.findOne({ order: order._id, method: 'online' }).sort({ attempt: -1, createdAt: -1 });
   const attempt = (prev?.attempt || 0) + 1;
 
@@ -100,6 +108,12 @@ export async function createOrderPayment({ actor, orderId, method = 'online' }) 
   const provider = env.PAYMENT_PROVIDER;
   const providerOrderId = provider === 'mock' ? `mock_order_${order._id}_${Date.now()}_${attempt}` : null;
 
+=======
+  const amountPaise = orderAmountPaise(order);
+  const provider = env.PAYMENT_PROVIDER;
+  const providerOrderId = provider === 'mock' ? `mock_order_${order._id}_${Date.now()}` : null;
+
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
   if (provider === 'razorpay') {
     const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString('base64');
     const resp = await fetch('https://api.razorpay.com/v1/orders', {
@@ -111,7 +125,11 @@ export async function createOrderPayment({ actor, orderId, method = 'online' }) 
     if (!resp.ok || !payload?.id) throw ApiError.badGateway('PAYMENT_PROVIDER_ERROR', 'Razorpay order creation failed', { providerStatus: resp.status });
     const payment = await Payment.create({
       order: order._id, customer: order.customer, method: 'online', provider: 'razorpay',
+<<<<<<< HEAD
       providerOrderId: payload.id, amountPaise, currency: payload.currency || 'INR', status: 'created', attempt,
+=======
+      providerOrderId: payload.id, amountPaise, currency: payload.currency || 'INR', status: 'created', attempt: 1,
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
     });
     await syncOrderPaymentSummary(order, payment);
     return { payment, order, replayed: false };
@@ -126,7 +144,11 @@ export async function createOrderPayment({ actor, orderId, method = 'online' }) 
     amountPaise,
     currency: order.payment?.currency || env.PAYMENT_CURRENCY || 'INR',
     status: 'created',
+<<<<<<< HEAD
     attempt,
+=======
+    attempt: 1,
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
   });
   await syncOrderPaymentSummary(order, payment);
   return { payment, order, replayed: false };
@@ -231,9 +253,13 @@ export async function processWebhook({ provider, rawBody, signature, parsedBody 
     // Settle any outstanding COD cancellation dues for this customer once an online payment is paid.
     try {
       const { OutstandingDue } = await import('../models/outstandingDue.model.js');
+<<<<<<< HEAD
       if (finalPayment.reason === 'due_settlement') {
           await OutstandingDue.updateMany({ customer: finalPayment.customer, order: finalPayment.order, status: 'pending' }, { $set: { status: 'settled', settledAt: new Date(), settledPayment: finalPayment._id } });
         }
+=======
+      await OutstandingDue.updateMany({ customer: finalPayment.customer, status: 'pending' }, { $set: { status: 'settled', settledAt: new Date() } });
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
     } catch (e) { console.error('[payment] failed to settle dues', e); }
     await PaymentEvent.updateOne({ provider, eventId }, { $set: { payment: finalPayment._id, status: 'processed', processedAt: new Date() } });
     return { replayed: false, processed: true, paymentStatus: finalPayment.status };
@@ -267,6 +293,7 @@ export async function processWebhook({ provider, rawBody, signature, parsedBody 
   return { replayed: false, ignored: true };
 }
 
+<<<<<<< HEAD
 export async function handleMockGatewayAction({ actor, paymentId, action }) {
   if (env.PAYMENT_PROVIDER !== 'mock' || env.NODE_ENV === 'production') {
     throw ApiError.notFound('NOT_FOUND', 'Route not found');
@@ -276,6 +303,11 @@ export async function handleMockGatewayAction({ actor, paymentId, action }) {
   if (!actor || !sameId(payment.customer, actor._id)) {
     throw ApiError.forbidden('ORDER_ACCESS_DENIED', 'You can only act on your own payment');
   }
+=======
+export async function handleMockGatewayAction({ paymentId, action }) {
+  const payment = await Payment.findById(paymentId);
+  if (!payment) throw ApiError.notFound('PAYMENT_NOT_FOUND', 'Payment not found');
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
   if (payment.provider !== 'mock') throw ApiError.badRequest('INVALID_PROVIDER', 'Not a mock payment');
   if (payment.status === 'paid') return { payment, replayed: true };
 
@@ -290,7 +322,10 @@ export async function handleMockGatewayAction({ actor, paymentId, action }) {
     failureReason: action === 'success' ? null : 'Mock checkout failure',
   });
   const signature = signMock(body);
+<<<<<<< HEAD
   // Result is delivered only through signed webhook processing.
+=======
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
   return processWebhook({ provider: 'mock', rawBody: body, signature, parsedBody: JSON.parse(body) });
 }
 
@@ -326,6 +361,7 @@ export async function createRefund({ actor, orderId, amountPaise, reason }) {
   const orderNow = await Order.findById(order._id);
   if (orderNow) await syncOrderPaymentSummary(orderNow, updated);
   return updated;
+<<<<<<< HEAD
 }
 
 export { syncOrderPaymentSummary };
@@ -350,4 +386,8 @@ export async function verifyPayment({ actor, orderId }) {
     }
   }
   return { payment: await Payment.findById(payment._id), order: (await Order.findById(orderId))?.toJSON() };
+=======
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
 }
+
+export { syncOrderPaymentSummary };

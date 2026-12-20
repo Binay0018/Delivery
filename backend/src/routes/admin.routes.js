@@ -83,12 +83,15 @@ router.post(
   },
 );
 
+<<<<<<< HEAD
 router.post(
   '/payouts/:payoutId/mark-paid',
   validate({ params: z.object({ payoutId: z.string().regex(/^[0-9a-fA-F]{24}$/) }).strict() }),
   markPayoutPaid,
 );
 
+=======
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
 // Live map of the latest shared location per driver.
 router.get(
   '/driver-locations',

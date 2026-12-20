@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+<<<<<<< HEAD
 import { api, describeApiError, getOrCreateIdempotencyKey, clearIdempotencyKey } from '@shared/api.js';
+=======
+import { api, describeApiError } from '@shared/api.js';
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
 import { useAuth } from '@shared/auth.jsx';
 import FareBreakdown from '@shared/components/FareBreakdown.jsx';
 import LoadingScreen from '@shared/components/LoadingScreen.jsx';
@@ -121,6 +125,7 @@ export default function OrderDetailPage() {
     };
   }, [socket, orderId]);
 
+<<<<<<< HEAD
   async function submitRating() {
     setBusy('rating'); setError('');
     try {
@@ -141,6 +146,8 @@ export default function OrderDetailPage() {
     } catch (e) { setError(e?.response?.data?.error?.message || describeApiError(e)); }
     finally { setBusy(''); }
   }
+=======
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
   async function handlePay() {
     setPaying(true);
     setActionError('');

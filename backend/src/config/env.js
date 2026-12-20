@@ -175,7 +175,10 @@ const envSchema = z
     PAYMENT_CURRENCY: z.string().trim().toUpperCase().default('INR'),
     COMMISSION_PERCENT: z.coerce.number().min(0).max(100).default(20),
     CANCELLATION_FEE_RUPEES: z.coerce.number().int().min(0).max(100000).default(30),
+<<<<<<< HEAD
     ALLOW_MOCK_PAYMENTS: booleanFromString(false),
+=======
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
 
     // Set true only behind a trusted reverse proxy (correct client IPs for rate limiting).
     TRUST_PROXY: booleanFromString(false),
@@ -242,6 +245,7 @@ const envSchema = z
         message: 'PAYMENT_WEBHOOK_SECRET is required in production',
       });
     }
+<<<<<<< HEAD
 
     if (data.NODE_ENV === 'production' && data.PAYMENT_PROVIDER === 'mock' && !data.ALLOW_MOCK_PAYMENTS) {
       ctx.addIssue({
@@ -250,6 +254,8 @@ const envSchema = z
         message: 'PAYMENT_PROVIDER=mock is not allowed in production unless ALLOW_MOCK_PAYMENTS=true is explicitly set',
       });
     }
+=======
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
   });
 
 const parsed = envSchema.safeParse(process.env);
@@ -266,9 +272,12 @@ if (!envData.OTP_SECRET) {
 if (!envData.PAYMENT_WEBHOOK_SECRET) {
   envData.PAYMENT_WEBHOOK_SECRET = `dev-only-payment-webhook-secret-${envData.NODE_ENV}`;
 }
+<<<<<<< HEAD
 
 if (envData.NODE_ENV === 'production' && envData.PAYMENT_PROVIDER === 'mock' && envData.ALLOW_MOCK_PAYMENTS) {
   console.warn('[SECURITY WARNING] PAYMENT_PROVIDER=mock is enabled in production because ALLOW_MOCK_PAYMENTS=true. This should only be used for controlled demos.');
 }
+=======
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
 
 export const env = Object.freeze(envData);

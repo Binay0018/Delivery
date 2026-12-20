@@ -577,6 +577,7 @@ export async function updateOrderStatus({ actor, orderId, toStatus, note, otp, a
           ];
 
       for (const entry of entries) {
+<<<<<<< HEAD
         const r = await LedgerEntry.updateOne(
           { order: entry.order, type: entry.type },
           { $setOnInsert: { ...entry } },
@@ -586,6 +587,13 @@ export async function updateOrderStatus({ actor, orderId, toStatus, note, otp, a
           const { applyWalletDelta } = await import('./wallet.service.js');
           await applyWalletDelta({ driverId, amountPaise: entry.amountPaise, currency: entry.currency || 'INR' }).catch(() => {});
         }
+=======
+        await LedgerEntry.updateOne(
+          { order: entry.order, type: entry.type },
+          { $setOnInsert: { ...entry } },
+          { upsert: true },
+        ).catch((error) => console.error('[ledger] failed to record entry:', error));
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
       }
 
       // Keep legacy earnings endpoint working.
@@ -668,6 +676,7 @@ export async function cancelOrder({ actor, orderId, reason }) {
       } catch (error) {
         console.error('[payment] auto-refund failed:', error);
       }
+<<<<<<< HEAD
     } else if (cancellationFeePaise > 0) {
       // Fee consumes full amount: no customer refund, but record as partially refunded (fee retained).
       try {
@@ -684,6 +693,11 @@ export async function cancelOrder({ actor, orderId, reason }) {
       } catch (error) {
         console.error('[payment] failed to mark fee-only cancellation refund:', error);
       }
+=======
+    } else {
+      // fee consumes full amount; mark as partially_refunded/refunded with 0 refund not possible via helper
+      // keep as paid but record fee; minimal handling
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
     }
   }
 
@@ -699,6 +713,7 @@ export async function cancelOrder({ actor, orderId, reason }) {
     const driverId = updated.driver?._id ?? updated.driver;
     const driverShare = Math.round(cancellationFeePaise * 0.8);
     const platformShare = cancellationFeePaise - driverShare;
+<<<<<<< HEAD
     const compRes = await LedgerEntry.updateOne(
       { order: updated._id, type: 'cancellation_compensation' },
       { $setOnInsert: { driver: driverId, order: updated._id, type: 'cancellation_compensation', amountPaise: driverShare, currency: updated.payment?.currency || 'INR', note: `Cancellation compensation (platform retained ${platformShare} paise)` } },
@@ -708,6 +723,13 @@ export async function cancelOrder({ actor, orderId, reason }) {
       const { applyWalletDelta } = await import('./wallet.service.js');
       await applyWalletDelta({ driverId, amountPaise: driverShare, currency: updated.payment?.currency || 'INR' }).catch(() => {});
     }
+=======
+    await LedgerEntry.updateOne(
+      { order: updated._id, type: 'cancellation_compensation' },
+      { $setOnInsert: { driver: driverId, order: updated._id, type: 'cancellation_compensation', amountPaise: driverShare, currency: updated.payment?.currency || 'INR', note: `Cancellation compensation (platform retained ${platformShare} paise)` } },
+      { upsert: true },
+    ).catch((error) => console.error('[ledger] failed to record cancellation compensation:', error));
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
   }
 
   await cancelPendingOffersForOrder({

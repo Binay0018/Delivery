@@ -14,7 +14,7 @@ import { AdminAuditLog } from '../models/adminAuditLog.model.js';
 import { VehicleTypeConfig } from '../models/vehicleTypeConfig.model.js';
 import { DRIVER_APPROVAL_STATUS } from '../constants/driver.js';
 import { ROLES } from '../constants/roles.js';
-import { listServiceDefinitions, applyVehicleTypeOverride, findServiceDefinition } from '../constants/pricingCatalog.js';
+import { listServiceDefinitions, applyVehicleTypeOverride, findServiceDefinition, markVehicleTypeOverridesLoaded } from '../constants/pricingCatalog.js';
 import { invalidateFareCache } from '../services/pricing.service.js';
 import { deleteKey } from '../services/cache.service.js';
 import { serializeDriverProfile } from '../services/driver.service.js';
@@ -203,6 +203,7 @@ export async function adminUpdateVehicleType(req, res) {
   const updated = { ...base, ...patch, id: key };
   await VehicleTypeConfig.findOneAndUpdate({ key }, { $set: { key, ...updated } }, { upsert: true, returnDocument: 'after' });
   applyVehicleTypeOverride(key, updated);
+  markVehicleTypeOverridesLoaded();
   await invalidateFareCache();
   await AdminAuditLog.create({ admin: req.user._id, action: 'vehicle_type.update', entityType: 'vehicleType', entityId: key, before, after: updated, reason: null });
   res.status(200).json({ success: true, data: { vehicleType: updated } });

@@ -1,5 +1,9 @@
+<<<<<<< HEAD
 import { env } from '../config/env.js';
 import { createOrderPayment, getOrderPayment, getPaymentCheckoutInfo, handleMockGatewayAction, processWebhook, verifyPayment } from '../services/payment.service.js';
+=======
+import { createOrderPayment, getOrderPayment, getPaymentCheckoutInfo, handleMockGatewayAction, processWebhook } from '../services/payment.service.js';
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
 import { getCurrentOrderOtpForCustomer, adminOverrideOrderOtp } from '../services/otp.service.js';
 import { Earning } from '../models/earning.model.js';
 import { LedgerEntry } from '../models/ledgerEntry.model.js';
@@ -19,10 +23,14 @@ export async function getPayment(req, res) {
 }
 
 export async function mockGateway(req, res) {
+<<<<<<< HEAD
   if (env.PAYMENT_PROVIDER !== 'mock' || env.NODE_ENV === 'production') {
     throw ApiError.notFound('NOT_FOUND', 'Route not found');
   }
   const result = await handleMockGatewayAction({ actor: req.user, paymentId: req.params.paymentId, action: req.body?.action });
+=======
+  const result = await handleMockGatewayAction({ paymentId: req.params.paymentId, action: req.body?.action });
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
   res.status(200).json({ success: true, data: result });
 }
 
@@ -32,11 +40,14 @@ export async function webhook(req, res) {
   const rawBody = req.rawBody || JSON.stringify(req.body || {});
   const result = await processWebhook({ provider, rawBody, signature, parsedBody: req.body });
   res.status(200).json({ success: true, data: result });
+<<<<<<< HEAD
 }
 
 export async function verifyPaymentHandler(req, res) {
   const result = await verifyPayment({ actor: req.user, orderId: req.validated.params.orderId });
   res.status(200).json({ success: true, data: result });
+=======
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
 }
 
 export async function getOrderOtp(req, res) {
@@ -71,6 +82,7 @@ export async function myEarnings(req, res) {
 export async function myWallet(req, res) {
   if (req.user.role !== ROLES.DRIVER) throw ApiError.forbidden('FORBIDDEN', 'Only drivers can view wallet');
   const entries = await LedgerEntry.find({ driver: req.user._id }).sort({ createdAt: -1 }).limit(100);
+<<<<<<< HEAD
   const { getWalletBalancePaise } = await import('../services/wallet.service.js');
   const balancePaise = await getWalletBalancePaise(req.user._id);
   res.status(200).json({ success: true, data: { balancePaise, currency: 'INR', entries } });
@@ -100,10 +112,17 @@ export async function markPayoutPaid(req, res) {
   res.status(200).json({ success: true, data: { payout: entry } });
 }
 
+=======
+  const balancePaise = entries.reduce((sum, e) => sum + (e.amountPaise || 0), 0);
+  res.status(200).json({ success: true, data: { balancePaise, currency: 'INR', entries } });
+}
+
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
 export async function adminRefund(req, res) {
   const { createRefund } = await import('../services/payment.service.js');
   const payment = await createRefund({ actor: req.user, orderId: req.validated.params.orderId, amountPaise: req.body?.amountPaise, reason: req.body?.reason });
   res.status(200).json({ success: true, data: { payment } });
+<<<<<<< HEAD
 }
 
 export async function settleDues(req, res) {
@@ -238,4 +257,6 @@ export async function resolveIssue(req, res) {
   issue.resolvedAt = new Date();
   await issue.save();
   res.status(200).json({ success: true, data: { issue } });
+=======
+>>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
 }
