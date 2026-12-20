@@ -22,19 +22,42 @@ async function upsertUser(email, data) {
 
 const admin = await upsertUser('admin@bhejodost.com', { name: 'Admin', role: 'admin' });
 const customer = await upsertUser('customer@bhejodost.com', { name: 'Demo Customer', role: 'customer' });
+// Keep drivers within 2km of demo pickup (MG Road) with fresh presence for dispatch checks.
 const driverDefs = [
   { email:'driver1@bhejodost.com', name:'Ravi Driver', vehicleType:'two_wheeler', lat:12.9716, lng:77.5946 },
-  { email:'driver2@bhejodost.com', name:'Sita Driver', vehicleType:'three_wheeler', lat:12.975, lng:77.59 },
-  { email:'driver3@bhejodost.com', name:'Aman Driver', vehicleType:'mini_truck', lat:12.969, lng:77.6 },
-  { email:'driver4@bhejodost.com', name:'Neha Driver', vehicleType:'two_wheeler', lat:12.98, lng:77.61 },
-  { email:'driver5@bhejodost.com', name:'Kiran Driver', vehicleType:'truck', lat:12.96, lng:77.58 },
+  { email:'driver2@bhejodost.com', name:'Sita Driver', vehicleType:'three_wheeler', lat:12.975, lng:77.592 },
+  { email:'driver3@bhejodost.com', name:'Aman Driver', vehicleType:'mini_truck', lat:12.969, lng:77.598 },
+  { email:'driver4@bhejodost.com', name:'Neha Driver', vehicleType:'two_wheeler', lat:12.974, lng:77.599 },
+  { email:'driver5@bhejodost.com', name:'Kiran Driver', vehicleType:'truck', lat:12.968, lng:77.591 },
 ];
 const drivers = [];
 for (const d of driverDefs) {
   const u = await upsertUser(d.email, { name: d.name, role: 'driver' });
   drivers.push(u);
-  await DriverProfile.findOneAndUpdate({ user: u._id }, { $set: { user: u._id, approvalStatus:'approved', vehicleType:d.vehicleType, vehicleNumber:`KA01${u._id.toString().slice(-4).toUpperCase()}`, isOnline:true, location:{type:'Point', coordinates:[d.lng,d.lat]}, locationUpdatedAt:new Date(), ratingAverage:4.5, ratingCount:1, ratingSum:5 } }, { upsert: true });
-  await DriverLocation.findOneAndUpdate({ driver: u._id }, { $set: { driver: u._id, location:{type:'Point',coordinates:[d.lng,d.lat]}, updatedAt:new Date() } }, { upsert: true });
+  await DriverProfile.findOneAndUpdate(
+    { user: u._id },
+    {
+      $set: {
+        user: u._id,
+        approvalStatus: 'approved',
+        vehicleType: d.vehicleType,
+        vehicleNumber: `KA01${u._id.toString().slice(-4).toUpperCase()}`,
+        isOnline: true,
+        activeOrder: null,
+        location: { type: 'Point', coordinates: [d.lng, d.lat] },
+        locationUpdatedAt: new Date(),
+        ratingAverage: 4.5,
+        ratingCount: 1,
+        ratingSum: 5,
+      },
+    },
+    { upsert: true },
+  );
+  await DriverLocation.findOneAndUpdate(
+    { driver: u._id },
+    { $set: { driver: u._id, location: { type: 'Point', coordinates: [d.lng, d.lat] }, updatedAt: new Date() } },
+    { upsert: true },
+  );
 }
 
 // seed a few past delivered orders for charts

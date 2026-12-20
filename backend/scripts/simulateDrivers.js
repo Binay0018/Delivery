@@ -134,6 +134,8 @@ function envNumber(name, fallback) {
   return Number.isFinite(value) ? value : fallback;
 }
 
+const DEMO_PICKUP = { lat: 12.9716, lng: 77.5946 };
+
 function buildDriverSpecs() {
   const emailOverride = (process.env.SIMULATE_DRIVER_EMAILS || '')
     .split(',')
@@ -145,18 +147,41 @@ function buildDriverSpecs() {
     Number(process.env.SIMULATE_DRIVER_COUNT) || 2,
   );
 
-  const emails =
-    emailOverride.length > 0
-      ? emailOverride
-      : Array.from({ length: count }, (_, index) => `driver${index + 1}@bhejodost.dev`);
+  const useSeedDrivers = process.env.SIMULATE_USE_SEED_DRIVERS === 'true';
+  const defaultEmails = useSeedDrivers
+    ? Array.from({ length: count }, (_, index) => `driver${index + 1}@bhejodost.com`)
+    : Array.from({ length: count }, (_, index) => `driver${index + 1}@bhejodost.dev`);
 
-  const password = process.env.SIMULATE_DRIVER_PASSWORD || DEFAULT_DRIVER_PASSWORD;
+  const emails = emailOverride.length > 0 ? emailOverride : defaultEmails;
+
+  const password = process.env.SIMULATE_DRIVER_PASSWORD || (useSeedDrivers ? 'Password123' : DEFAULT_DRIVER_PASSWORD);
 
   return emails.map((email, index) => ({
     name: `Demo Driver ${index + 1}`,
     email: email.toLowerCase(),
     password,
   }));
+}
+
+async function refreshPresence(baseUrl, driver, index) {
+  // Spread drivers slightly around demo pickup so they remain within 2km and keep locationUpdatedAt fresh.
+  const offsets = [
+    [0, 0],
+    [0.004, 0.003],
+    [-0.003, 0.005],
+    [0.006, -0.002],
+    [-0.005, -0.004],
+  ];
+  const [dLat, dLng] = offsets[index % offsets.length];
+  try {
+    await apiRequest(baseUrl, '/api/v1/drivers/me/availability', {
+      method: 'PATCH',
+      token: driver.accessToken,
+      body: { isOnline: true, lat: DEMO_PICKUP.lat + dLat, lng: DEMO_PICKUP.lng + dLng, accuracyMeters: 10 },
+    });
+  } catch (error) {
+    console.warn(`[simulate] presence refresh failed for ${driver.email}: ${error.message}`);
+  }
 }
 
 async function ensureDriver(baseUrl, spec) {
@@ -410,6 +435,12 @@ async function main() {
     drivers.push(await ensureDriver(baseUrl, spec));
   }
 
+  // Keep seeded/demo drivers online and fresh so dispatch can match new orders.
+  for (let i = 0; i < drivers.length; i += 1) {
+    await refreshPresence(baseUrl, drivers[i], i);
+  }
+  console.log(`[simulate] refreshed presence for ${drivers.length} driver(s)`);
+
   let admin = null;
   if (autoAssign) {
     admin = await loginAdminIfConfigured(baseUrl);
@@ -442,6 +473,11 @@ async function main() {
 
   while (!stopping && (maxTicks === 0 || ticks < maxTicks)) {
     ticks += 1;
+
+    // Refresh presence every tick so idle drivers don't become stale (DISPATCH_PRESENCE_TTL).
+    for (let i = 0; i < drivers.length; i += 1) {
+      await refreshPresence(baseUrl, drivers[i], i);
+    }
 
     if (autoAssign && admin && ticks > 1) {
       try {
