@@ -10,7 +10,7 @@ import {
   updateUserRole,
 } from '../controllers/admin.controller.js';
 import { listDriverLocations } from '../controllers/location.controller.js';
-import { overrideOrderOtp, markPayoutPaid, refundPaymentById } from '../controllers/phase3.controller.js';
+import { overrideOrderOtp, markPayoutPaid, refundPaymentById, listIssues, resolveIssue } from '../controllers/phase3.controller.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
 import { idempotent } from '../middleware/idempotency.middleware.js';
@@ -101,5 +101,8 @@ router.post(
   validate({ params: z.object({ paymentId: z.string().regex(/^[0-9a-fA-F]{24}$/) }).strict() }),
   refundPaymentById,
 );
+
+router.get('/issues', listIssues);
+router.patch('/issues/:issueId', validate({ params: z.object({ issueId: z.string().regex(/^[0-9a-fA-F]{24}$/) }).strict() }), resolveIssue);
 
 export default router;

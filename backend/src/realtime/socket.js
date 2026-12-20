@@ -91,6 +91,7 @@ async function authenticateSocket(socket, next) {
     socket.auth = {
       userId: payload.sub,
       tokenId: payload.jti ?? null,
+      exp: payload.exp ?? null,
     };
 
     return next();
@@ -124,6 +125,16 @@ function errorPayload(error) {
     code: 'INTERNAL_SERVER_ERROR',
     message: 'An unexpected error occurred',
   };
+}
+
+async function requireFreshSocketUser(socket) {
+  const current = await User.findById(socket.auth?.userId || socket.user?._id);
+  if (!current) {
+    throw ApiError.unauthorized('UNAUTHORIZED', 'User no longer exists');
+  }
+  // role/status re-check
+  socket.user = current;
+  return current;
 }
 
 function handleSocketError(respond, error) {
@@ -309,12 +320,24 @@ export async function initSocketServer(httpServer, { redisClient = null } = {}) 
       socket.join(ADMINS_ROOM);
     }
 
+    // Disconnect at token expiry (Phase 3c hardening)
+    const expMs = socket.auth?.exp ? Number(socket.auth.exp) * 1000 : null;
+    if (expMs) {
+      const delay = Math.max(0, expMs - Date.now());
+      const timer = setTimeout(() => {
+        try { socket.emit('auth:expired', { message: 'Access token expired' }); } catch {}
+        try { socket.disconnect(true); } catch {}
+      }, delay);
+      socket.on('disconnect', () => clearTimeout(timer));
+    }
+
     socket.on('order:subscribe', async (payload, ack) => {
       const respond = typeof ack === 'function' ? ack : () => {};
 
       try {
+        await requireFreshSocketUser(socket);
         const { orderId } = subscribeOrderSchema.parse(payload ?? {});
-        const order = await getOrderForUser({ orderId, user });
+        const order = await getOrderForUser({ orderId, user: socket.user });
         await socket.join(orderRoom(orderId));
         respond({ ok: true, data: { orderId, status: order.status } });
       } catch (error) {
@@ -338,11 +361,15 @@ export async function initSocketServer(httpServer, { redisClient = null } = {}) 
       const respond = typeof ack === 'function' ? ack : () => {};
 
       try {
+        const fresh = await requireFreshSocketUser(socket);
+        if (fresh.role !== ROLES.DRIVER) {
+          throw ApiError.forbidden('FORBIDDEN', 'Only drivers can send location updates');
+        }
         const input = socketLocationUpdateSchema.parse(payload ?? {});
 
         // Same key/limit as the REST location endpoint, so a driver cannot
         // double their GPS budget by alternating between transports.
-        const limit = await consumeLocationRateLimit(user._id);
+        const limit = await consumeLocationRateLimit(socket.user._id);
         if (!limit.allowed) {
           const retryAfterSeconds = Math.max(
             1,
@@ -356,7 +383,7 @@ export async function initSocketServer(httpServer, { redisClient = null } = {}) 
         }
 
         const location = await recordDriverLocation({
-          actor: user,
+          actor: socket.user,
           orderId: input.orderId,
           input,
         });

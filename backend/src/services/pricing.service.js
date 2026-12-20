@@ -106,7 +106,10 @@ export function calculateFare({ serviceType, distanceMeters, durationSeconds, we
   const fareSubtotalPaise = rawFarePaise + minimumFareAdjustmentPaise;
   const platformFeePaise = toPaise(service.platformFee);
   const gstAmountPaise = Math.round((fareSubtotalPaise + platformFeePaise) * service.gstRate);
-  const totalPaise = fareSubtotalPaise + platformFeePaise + gstAmountPaise;
+  const unroundedTotalPaise = fareSubtotalPaise + platformFeePaise + gstAmountPaise;
+  // Round final fare to whole rupees (100 paise) for clean UPI/cash handling.
+  const totalPaise = Math.round(unroundedTotalPaise / 100) * 100;
+  const roundingAdjustmentPaise = totalPaise - unroundedTotalPaise;
 
   return {
     serviceType: service.id,
@@ -126,8 +129,10 @@ export function calculateFare({ serviceType, distanceMeters, durationSeconds, we
     fareSubtotal: fromPaise(fareSubtotalPaise),
     platformFee: fromPaise(platformFeePaise),
     gstRate: service.gstRate,
-    gstAmount: fromPaise(gstAmountPaise),
+    gstAmount: fromPaise(gstAmountPaise + roundingAdjustmentPaise),
+    roundingAdjustment: fromPaise(roundingAdjustmentPaise),
     total: fromPaise(totalPaise),
+    totalPaise,
   };
 }
 

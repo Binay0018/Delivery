@@ -38,12 +38,28 @@ export function idempotent(routeName) {
     }
 
     const originalJson = res.json.bind(res);
-    res.json = (body) => {
+    let persisted = false;
+    res.json = async (body) => {
       res.locals._idempotencyBody = body;
+      if (!persisted) {
+        try {
+          if (res.statusCode >= 500) {
+            await IdempotencyKey.deleteOne(filter);
+          } else {
+            await IdempotencyKey.updateOne(filter, {
+              $set: { state: 'completed', responseStatus: res.statusCode, responseBody: body ?? null },
+            });
+          }
+          persisted = true;
+        } catch (e) {
+          console.error('[idempotency] failed to persist response', e);
+        }
+      }
       return originalJson(body);
     };
 
     res.on('finish', async () => {
+      if (persisted) return;
       try {
         if (res.statusCode >= 500) {
           await IdempotencyKey.deleteOne(filter);

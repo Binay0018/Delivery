@@ -114,9 +114,9 @@ describe('Pricing catalog, fare calculation, geocoding and quotes', () => {
       fareSubtotal: 45,
       platformFee: 5,
       gstRate: 0.05,
-      gstAmount: 2.5,
-      total: 52.5,
+      total: 53,
     });
+    expect(short.totalPaise % 100).toBe(0);
     expect(short.fareSubtotal + short.platformFee + short.gstAmount).toBe(short.total);
 
     const longer = calculateFare({
@@ -134,9 +134,9 @@ describe('Pricing catalog, fare calculation, geocoding and quotes', () => {
       minimumFareAdjustment: 0,
       fareSubtotal: 129,
       platformFee: 5,
-      gstAmount: 6.7,
-      total: 140.7,
+      total: 141,
     });
+    expect(longer.totalPaise % 100).toBe(0);
 
     const truck = calculateFare({
       serviceType: 'mini_truck',
@@ -152,9 +152,9 @@ describe('Pricing catalog, fare calculation, geocoding and quotes', () => {
       timeCharge: 60,
       fareSubtotal: 436,
       platformFee: 15,
-      gstAmount: 22.55,
-      total: 473.55,
+      total: 474,
     });
+    expect(truck.totalPaise % 100).toBe(0);
   });
 
   test('calculateFare rejects unknown vehicles and parcels above vehicle capacity', () => {

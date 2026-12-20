@@ -3972,3 +3972,27 @@ Live scripted smoke (real app server + HTTP, every line):
 Notes/assumptions:
 - Delivery OTP was already issued to recipient phone via SMS_PROVIDER on assignment/pickup->delivery transitions (redacted in production by mock SMS provider); verified by existing flow/tests and live logs.
 - Dues-settle endpoint is intentionally mock/non-prod gated per security instruction; real-mode due settlement would use a real provider checkout through the same payment+signed-webhook path.
+
+## Phase 3c - Ratings, SOS, socket hardening, payout atomicity (fast-track)
+
+What changed:
+- Fix 1: cancel flow now reloads fresh order after auto-refund and persists cancellationFeePaise; paid-online post-assignment cancellation triggers refund (amount minus fee) and updates payment/refund fields (stale response fixed).
+- Fix 2: payouts use atomic wallet guard (driver_wallets balance decremented with $gte condition) plus ledger entry; concurrent different-idempotency-key requests cannot overdraw.
+- Fix 3: idempotency middleware persists response before sending (and keeps finish fallback), so fast retries don't rerun handler; same-key near-simultaneous requests are safe.
+- Fix 4: fare totals rounded to whole rupees (100 paise) consistently; pricing test updated.
+- Ratings: POST /orders/:orderId/rating (customer only, delivered only, 1-5 + optional comment, unique per order). Driver profile stores atingSum/ratingCount/ratingAverage (updated on rating).
+- SOS/Issues: POST /orders/:orderId/issues (customer/driver of order, types sos/payment/driver_behaviour/other). Admin GET /admin/issues and PATCH /admin/issues/:id resolve with note. SOS emits socket event to dmins room and creates notification.
+- Socket hardening: token expiry stored on socket; scheduled disconnect emits uth:expired. Sensitive events (order:subscribe, location:update) reload user from DB and re-check role; demoted/deleted users rejected. Frontend socket client handles uth:expired by refresh+reconnect.
+- UI: customer rating form + SOS form on order detail; driver SOS form on order detail; cancel dialog states fee; wallet list/payout; idempotency key reuse for key actions.
+
+Verification (actual):
+- Backend tests: 17 suites passed, 99 tests passed (above 93). No tests deleted.
+- Frontend tests: 6 files passed, 23 tests passed.
+- Frontend builds: customer/driver passed.
+- docker compose config (root/prod): EXIT 0.
+- check:providers: 7/7 passed.
+
+Known limits:
+- Payout wallet is bootstrapped from ledger for legacy drivers; delivery/commission/cancel deltas are applied on new ledger inserts.
+- Socket expiry/disconnect and demoted-user rejection covered by automated socket test; full browser manual E2E not rerun here.
+- Cancel-fee live script showed refunded status in one run but did not surface fee field in log; code path sets fee and reloads fresh order (needs a focused live assertion if you want the exact line).

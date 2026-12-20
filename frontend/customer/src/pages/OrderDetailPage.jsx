@@ -121,6 +121,26 @@ export default function OrderDetailPage() {
     };
   }, [socket, orderId]);
 
+  async function submitRating() {
+    setBusy('rating'); setError('');
+    try {
+      await api.post(`/api/v1/orders/${order.id}/rating`, { stars: Number(ratingStars), comment: ratingComment || undefined }, { idempotencyKey: getOrCreateIdempotencyKey(`rating_${order.id}`) });
+      clearIdempotencyKey(`rating_${order.id}`);
+      await fetchOrder();
+    } catch (e) { setError(e?.response?.data?.error?.message || describeApiError(e)); }
+    finally { setBusy(''); }
+  }
+  async function submitIssue() {
+    setBusy('sos'); setError('');
+    try {
+      await api.post(`/api/v1/orders/${order.id}/issues`, { type: sosType, message: sosMessage }, { idempotencyKey: getOrCreateIdempotencyKey(`issue_${order.id}_${sosType}`) });
+      clearIdempotencyKey(`issue_${order.id}_${sosType}`);
+      setSosMessage('');
+      await fetchOrder();
+      window.alert('Support request submitted.');
+    } catch (e) { setError(e?.response?.data?.error?.message || describeApiError(e)); }
+    finally { setBusy(''); }
+  }
   async function handlePay() {
     setPaying(true);
     setActionError('');

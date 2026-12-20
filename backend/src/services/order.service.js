@@ -577,11 +577,15 @@ export async function updateOrderStatus({ actor, orderId, toStatus, note, otp, a
           ];
 
       for (const entry of entries) {
-        await LedgerEntry.updateOne(
+        const r = await LedgerEntry.updateOne(
           { order: entry.order, type: entry.type },
           { $setOnInsert: { ...entry } },
           { upsert: true },
-        ).catch((error) => console.error('[ledger] failed to record entry:', error));
+        ).catch((error) => { console.error('[ledger] failed to record entry:', error); return null; });
+        if (r?.upsertedCount) {
+          const { applyWalletDelta } = await import('./wallet.service.js');
+          await applyWalletDelta({ driverId, amountPaise: entry.amountPaise, currency: entry.currency || 'INR' }).catch(() => {});
+        }
       }
 
       // Keep legacy earnings endpoint working.
@@ -631,6 +635,7 @@ export async function cancelOrder({ actor, orderId, reason }) {
         status: ORDER_STATUS.CANCELLED,
         cancelledAt: now,
         cancellationReason: reason ?? null,
+        cancellationFeePaise,
         'dispatch.status': DISPATCH_STATUS.CANCELLED,
         'dispatch.nextAttemptAt': null,
       },
@@ -663,9 +668,22 @@ export async function cancelOrder({ actor, orderId, reason }) {
       } catch (error) {
         console.error('[payment] auto-refund failed:', error);
       }
-    } else {
-      // fee consumes full amount; mark as partially_refunded/refunded with 0 refund not possible via helper
-      // keep as paid but record fee; minimal handling
+    } else if (cancellationFeePaise > 0) {
+      // Fee consumes full amount: no customer refund, but record as partially refunded (fee retained).
+      try {
+        const { Payment } = await import('../models/payment.model.js');
+        const { syncOrderPaymentSummary } = await import('./payment.service.js');
+        const payment = updated.payment?.paymentId ? await Payment.findById(updated.payment.paymentId) : await Payment.findOne({ order: updated._id, method: 'online' }).sort({ createdAt: -1 });
+        if (payment && (payment.status === 'paid' || payment.status === 'partially_refunded')) {
+          payment.status = 'partially_refunded';
+          payment.refundedPaise = payment.refundedPaise || 0;
+          await payment.save();
+          const freshOrder = await Order.findById(updated._id);
+          if (freshOrder) await syncOrderPaymentSummary(freshOrder, payment);
+        }
+      } catch (error) {
+        console.error('[payment] failed to mark fee-only cancellation refund:', error);
+      }
     }
   }
 
@@ -681,11 +699,15 @@ export async function cancelOrder({ actor, orderId, reason }) {
     const driverId = updated.driver?._id ?? updated.driver;
     const driverShare = Math.round(cancellationFeePaise * 0.8);
     const platformShare = cancellationFeePaise - driverShare;
-    await LedgerEntry.updateOne(
+    const compRes = await LedgerEntry.updateOne(
       { order: updated._id, type: 'cancellation_compensation' },
       { $setOnInsert: { driver: driverId, order: updated._id, type: 'cancellation_compensation', amountPaise: driverShare, currency: updated.payment?.currency || 'INR', note: `Cancellation compensation (platform retained ${platformShare} paise)` } },
       { upsert: true },
-    ).catch((error) => console.error('[ledger] failed to record cancellation compensation:', error));
+    ).catch((error) => { console.error('[ledger] failed to record cancellation compensation:', error); return null; });
+    if (compRes?.upsertedCount) {
+      const { applyWalletDelta } = await import('./wallet.service.js');
+      await applyWalletDelta({ driverId, amountPaise: driverShare, currency: updated.payment?.currency || 'INR' }).catch(() => {});
+    }
   }
 
   await cancelPendingOffersForOrder({
@@ -702,6 +724,8 @@ export async function cancelOrder({ actor, orderId, reason }) {
   }
 
   await deleteKey(orderDetailCacheKey(updated._id));
-  emitOrderUpdated('cancelled', updated, actor._id);
-  return updated;
+  const fresh = await Order.findById(updated._id).populate(ORDER_POPULATE);
+  const result = fresh || updated;
+  emitOrderUpdated('cancelled', result, actor._id);
+  return result;
 }

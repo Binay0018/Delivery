@@ -45,6 +45,20 @@ export function AuthProvider({ children }) {
 
     // Access tokens are short-lived. If a reconnect races with expiry, refresh
     // the session once and retry with the new token instead of logging out.
+    nextSocket.on('auth:expired', async () => {
+      try {
+        const session = await refreshAccessToken();
+        if (socketRef.current !== nextSocket) return;
+        nextSocket.auth = { token: session.accessToken };
+        nextSocket.connect();
+      } catch {
+        if (socketRef.current !== nextSocket) return;
+        disconnectSocket();
+        clearAccessToken();
+        setUser(null);
+      }
+    });
+
     nextSocket.on('connect_error', async (error) => {
       const code = error?.data?.code;
       if (code !== 'ACCESS_TOKEN_EXPIRED' && code !== 'INVALID_ACCESS_TOKEN') {

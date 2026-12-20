@@ -4,7 +4,7 @@ import { validate } from '../middleware/validate.middleware.js';
 import { idempotent } from '../middleware/idempotency.middleware.js';
 import { ROLES } from '../constants/roles.js';
 import { orderIdParamsSchema } from '../validators/phase3.validator.js';
-import { createPayment, getPayment, verifyPaymentHandler, getOrderOtp, myEarnings, myWallet, webhook, mockGateway, settleDues, requestPayout } from '../controllers/phase3.controller.js';
+import { createPayment, getPayment, verifyPaymentHandler, getOrderOtp, myEarnings, myWallet, webhook, mockGateway, settleDues, requestPayout, submitRating, createIssue } from '../controllers/phase3.controller.js';
 
 const router = Router();
 
@@ -23,5 +23,7 @@ router.get('/drivers/me/earnings', authenticate, authorize(ROLES.DRIVER), myEarn
 router.get('/drivers/me/wallet', authenticate, authorize(ROLES.DRIVER), myWallet);
 router.post('/drivers/me/payouts', authenticate, authorize(ROLES.DRIVER), idempotent('driver_payout'), requestPayout);
 router.post('/payments/dues/settle', authenticate, authorize(ROLES.CUSTOMER), settleDues);
+router.post('/orders/:orderId/rating', authenticate, authorize(ROLES.CUSTOMER), idempotent('order_rating'), validate({ params: orderIdParamsSchema }), submitRating);
+router.post('/orders/:orderId/issues', authenticate, authorize(ROLES.CUSTOMER, ROLES.DRIVER), validate({ params: orderIdParamsSchema }), createIssue);
 
 export default router;
