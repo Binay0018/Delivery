@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, describeApiError } from '@shared/api.js';
 import { useToast } from '../App.jsx';
 import { Badge, ConfirmDialog, EmptyState, ErrorState, Modal, SkeletonRows, btnPrimary, btnSecondary, btnDanger, btnSuccess, inputStyle, thStyle, tdStyle } from '../components/ui.jsx';
+import { REQUIRED_DOCS as DOCS, missingDriverDocs, canApproveDriver, isRejectReasonValid, applyDriverUpdate } from './driverApprovals.logic.js';
 
 const TABS = [
   { key:'pending', label:'Pending', status:'pending' },
@@ -9,7 +10,6 @@ const TABS = [
   { key:'rejected', label:'Rejected', status:'rejected' },
   { key:'all', label:'All', status:'' },
 ];
-const DOCS = ['driving_license','vehicle_rc','insurance'];
 const DOC_LABEL = { driving_license:'Licence', vehicle_rc:'RC', insurance:'Insurance' };
 
 function fmtDate(v){ if(!v) return ''; const d=new Date(v); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(); }
@@ -85,7 +85,7 @@ export default function DriversPage({ onChanged }) {
 
   const refreshAfterAction = async (updatedDriver) => {
     if (updatedDriver) {
-      setRows(rs => rs.map(r => (String(r.user?.id||r.user?._id) === String(updatedDriver.user?.id||updatedDriver.user?._id) ? updatedDriver : r)));
+      setRows(rs => applyDriverUpdate(rs, updatedDriver));
       setSelected(s => s ? { ...s, row: updatedDriver } : s);
       if (detail) setDetail(d => d ? { ...d, driver: { ...d.driver, ...updatedDriver } } : d);
     }
@@ -110,7 +110,7 @@ export default function DriversPage({ onChanged }) {
   const doReject = async () => {
     if (!selected) return;
     const reason = rejectReason.trim();
-    if (reason.length < 5) { push('Rejection reason must be at least 5 characters', 'error'); return; }
+    if (!isRejectReasonValid(reason)) { push('Rejection reason must be at least 5 characters', 'error'); return; }
     setBusy('reject');
     try {
       const res = await api.patch(`/api/v1/admin/drivers/${selected.id}/approval`, { status: 'rejected', reason });
@@ -134,9 +134,9 @@ export default function DriversPage({ onChanged }) {
   };
 
   const selectedRow = selected?.row;
-  const missingDocs = DOCS.filter(k => !(selectedRow?.documents||[]).some(d => d.kind===k));
+  const missingDocs = missingDriverDocs(selectedRow);
   const missingFields = selectedRow?.missingFields || [];
-  const canApprove = missingDocs.length === 0 && missingFields.length === 0;
+  const canApprove = canApproveDriver(selectedRow);
 
   return <div>
     <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12}}>
@@ -274,7 +274,7 @@ export default function DriversPage({ onChanged }) {
       <textarea style={{...inputStyle,minHeight:100}} value={rejectReason} onChange={e=>setRejectReason(e.target.value)} placeholder="Reason for rejection..." />
       <div style={{display:'flex',gap:8,justifyContent:'flex-end',marginTop:12}}>
         <button style={btnSecondary} onClick={()=>setRejectOpen(false)}>Cancel</button>
-        <button style={btnDanger} disabled={busy==='reject' || rejectReason.trim().length < 5} onClick={doReject}>{busy==='reject'?'Rejecting...':'Reject driver'}</button>
+        <button style={btnDanger} disabled={busy==='reject' || !isRejectReasonValid(rejectReason)} onClick={doReject}>{busy==='reject'?'Rejecting...':'Reject driver'}</button>
       </div>
     </Modal>
   </div>;
