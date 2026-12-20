@@ -58,6 +58,7 @@ export const createOrderSchema = z
       .strict(),
     serviceType: z.enum(SERVICE_TYPE_IDS).optional(),
     quoteId: objectIdSchema('quote').optional(),
+    paymentMethod: z.enum(['cod', 'mock_upi']).optional(),
     notes: z
       .string()
       .trim()

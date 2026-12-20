@@ -11,8 +11,10 @@ import {
 } from '../constants/driver.js';
 import { ROLES } from '../constants/roles.js';
 import { ORDER_EVENT_NAMES, orderEvents } from '../events/orderEvents.js';
+import { PAYMENT_METHOD, PAYMENT_STATUS } from '../constants/payment.js';
 import { DriverProfile } from '../models/driverProfile.model.js';
 import { Order } from '../models/order.model.js';
+import { Earning } from '../models/earning.model.js';
 import { User } from '../models/user.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import { idOf, sameId } from '../utils/ids.js';
@@ -155,6 +157,15 @@ export async function createOrder({ customerId, input }) {
           pricing,
           quote: claimedQuote?.quoteId ?? null,
           notes: input.notes ?? null,
+          payment: {
+            method: input.paymentMethod || PAYMENT_METHOD.COD,
+            status: PAYMENT_STATUS.PENDING,
+            amount: pricing?.total ?? 0,
+            currency: pricing?.currency || 'INR',
+            provider: 'mock',
+            providerRef: null,
+            paidAt: null,
+          },
           statusHistory: [creationEntry],
         });
         orderCreated = true;
@@ -385,6 +396,28 @@ export async function updateOrderStatus({ actor, orderId, toStatus, note }) {
       driverId: updated.driver?._id ?? updated.driver,
       orderId: updated._id,
     }).catch((error) => console.error('[dispatch] failed to release driver lock:', error));
+
+    const driverId = updated.driver?._id ?? updated.driver;
+    if (driverId) {
+      await Earning.updateOne(
+        { order: updated._id },
+        {
+          $setOnInsert: {
+            driver: driverId,
+            order: updated._id,
+            amount: updated.pricing?.total ?? 0,
+            currency: updated.pricing?.currency || 'INR',
+            status: 'credited',
+            earnedAt: now,
+          },
+        },
+        { upsert: true },
+      ).catch((error) => console.error('[earnings] failed to record earning:', error));
+    }
+
+    if (updated.payment?.method === PAYMENT_METHOD.COD && updated.payment?.status !== PAYMENT_STATUS.PAID) {
+      await Order.updateOne({ _id: updated._id }, { $set: { 'payment.status': PAYMENT_STATUS.PAID, 'payment.paidAt': now, 'payment.provider': 'mock' } }).catch(() => {});
+    }
   }
 
   await deleteKey(orderDetailCacheKey(updated._id));

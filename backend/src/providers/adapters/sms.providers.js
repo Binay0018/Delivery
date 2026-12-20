@@ -10,6 +10,10 @@ export function createMockSmsProvider() {
         detail: 'mock SMS ready (OTPs logged and shown in the local demo UI)',
       };
     },
+    async sendOtp({ to, code, purpose, orderNumber }) {
+      console.log(`[sms:mock] OTP ${purpose} for ${orderNumber} to ${to || 'unknown'}: ${code}`);
+      return { ok: true, provider: 'mock', messageId: `mock_sms_${Date.now()}` };
+    },
   };
 }
 

@@ -9,6 +9,7 @@ import {
   DISPATCH_STATUS,
 } from '../constants/driver.js';
 import { ALL_ORDER_STATUSES, ORDER_STATUS } from '../constants/orderStatus.js';
+import { ALL_PAYMENT_METHODS, ALL_PAYMENT_STATUSES, PAYMENT_METHOD, PAYMENT_STATUS } from '../constants/payment.js';
 import { pricingSchema, routeSummarySchema } from './pricing.schema.js';
 
 const locationSchema = new mongoose.Schema(
@@ -101,6 +102,38 @@ const statusHistorySchema = new mongoose.Schema(
       maxlength: [300, 'Note must be at most 300 characters'],
       default: null,
     },
+  },
+  { _id: false },
+);
+
+const paymentSchema = new mongoose.Schema(
+  {
+    method: { type: String, enum: { values: ALL_PAYMENT_METHODS, message: 'Payment method must be one of: {VALUES}' }, default: PAYMENT_METHOD.COD },
+    status: { type: String, enum: { values: ALL_PAYMENT_STATUSES, message: 'Payment status must be one of: {VALUES}' }, default: PAYMENT_STATUS.PENDING },
+    amount: { type: Number, min: 0, required: true },
+    currency: { type: String, default: 'INR' },
+    provider: { type: String, default: 'mock' },
+    providerRef: { type: String, default: null },
+    paidAt: { type: Date, default: null },
+  },
+  { _id: false },
+);
+
+const otpEntrySchema = new mongoose.Schema(
+  {
+    codeHash: { type: String, default: null },
+    expiresAt: { type: Date, default: null },
+    attempts: { type: Number, default: 0, min: 0 },
+    verifiedAt: { type: Date, default: null },
+    lastSentAt: { type: Date, default: null },
+  },
+  { _id: false },
+);
+
+const otpSchema = new mongoose.Schema(
+  {
+    pickup: { type: otpEntrySchema, default: () => ({}) },
+    delivery: { type: otpEntrySchema, default: () => ({}) },
   },
   { _id: false },
 );
@@ -214,6 +247,14 @@ const orderSchema = new mongoose.Schema(
     },
     dispatch: {
       type: dispatchSchema,
+      default: () => ({}),
+    },
+    payment: {
+      type: paymentSchema,
+      default: null,
+    },
+    otp: {
+      type: otpSchema,
       default: () => ({}),
     },
     notes: {

@@ -3836,3 +3836,24 @@ sequenceDiagram
 - **UI:** driver dashboard shows a full-screen incoming offer card with countdown, Accept/Reject, and guarded sound/vibration; customer order page shows “Finding your driver…”, `no_driver_found` retry/cancel actions, and assigned-driver card. REST polling remains as reconnect fallback.
 - **Tests added/updated:** sequential one-at-a-time offers with no re-offer, decline -> next driver, no drivers -> `no_driver_found` + retry, concurrent sweeps, concurrent accepts; existing tests updated for no_driver_found status-history semantics.
 - **Branding cleanup:** test DB default renamed from `bhejodost_test` to `bhejodost_test` (technical compose/DB/network/`LT` identifiers left stable per earlier phase decision).
+
+---
+
+# Day 8 / Phase 3 (foundation slice) - Payment, OTP, cancellation, earnings
+
+## What changed
+- **Order payment fields:** payment (method/status/amount/currency/provider/providerRef/paidAt) added to orders; default COD pending; mock UPI intent/confirm supported.
+- **Mock payment endpoints:** POST /api/v1/orders/:id/payment/intent (customer, idempotent mock reference), POST /api/v1/orders/:id/payment/confirm (customer, mock paid), POST /api/v1/orders/:id/payment/collect-cod (assigned driver). Server computes/keeps amount from order pricing.
+- **OTP (mock SMS):** POST /api/v1/orders/:id/otp/send and /api/v1/orders/:id/otp/verify for pickup/delivery (assigned driver only). OTP is 6-digit, hashed (SHA-256 with server secret), expires (10 min), attempt-limited; mock SMS provider logs OTP.
+- **Earnings:** on delivered transition, an earning record is created (idempotent upsert per order). GET /api/v1/drivers/me/earnings returns total/count/list.
+- **Cancellation:** existing cancellation rules retained (customer/admin before pickup; server-side state machine).
+
+## Verification
+- Backend tests: 14 suites passed, 81 tests passed (includes 	ests/phase3.test.js).
+- Frontend builds: customer/driver passed.
+- Provider check: 7/7 mock/local PASS.
+
+## Limitations
+- Minimal Phase 3 slice (backend-first). No full payment gateway/webhook flow, no driver UI for OTP/payment/earnings, no refunds/payouts, no dispute workflow.
+- OTP is not yet enforced as a mandatory gate inside status transition (endpoints exist; enforcement can be added next).
+
