@@ -9,6 +9,7 @@ export default function AuthPage({
   description,
   otherAppUrl,
   otherAppLabel,
+  allowRegister = true,
 }) {
   const { login, register, notice, clearNotice } = useAuth();
   const [mode, setMode] = useState('login');
@@ -80,15 +81,17 @@ export default function AuthPage({
           >
             Sign in
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'register'}
-            className={mode === 'register' ? 'active' : ''}
-            onClick={() => switchMode('register')}
-          >
-            Create account
-          </button>
+          {allowRegister && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'register'}
+              className={mode === 'register' ? 'active' : ''}
+              onClick={() => switchMode('register')}
+            >
+              Create account
+            </button>
+          )}
         </div>
 
         <h2>{mode === 'login' ? 'Welcome back' : `Create a ${appRole} account`}</h2>

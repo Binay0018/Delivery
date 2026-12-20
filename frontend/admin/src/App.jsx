@@ -49,8 +49,17 @@ function AuthedApp() {
   useEffect(() => { if (user?.role === 'admin') { refreshPending(); refreshIssues(); } }, [user, refreshPending, refreshIssues]);
 
   if (isLoading) return <div style={{padding:24,fontFamily:'system-ui'}}>Loading...</div>;
-  if (!user) return <AuthPage title="BhejoDost Admin" subtitle="Admin sign in" allowRegister={false} />;
-  if (user.role !== 'admin') return <RoleMismatch expected="admin" />;
+  if (!user) {
+    return (
+      <AuthPage
+        appRole="admin"
+        headline="Admin sign in"
+        description="Manage drivers, orders, payments and dispatch."
+        allowRegister={false}
+      />
+    );
+  }
+  if (user.role !== 'admin') return <RoleMismatch expectedRole="admin" />;
 
   return (
     <ToastProvider>
