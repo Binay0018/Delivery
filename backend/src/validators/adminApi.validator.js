@@ -38,7 +38,7 @@ export const adminPayoutsQuerySchema = z.object({
   status: z.enum(['pending','paid']).optional(),
 }).strict();
 
-export const adminAuditQuerySchema = z.object({ page, limit }).strict();
+export const adminAuditQuerySchema = z.object({ page, limit, entityType: z.string().trim().max(60).optional(), entityId: z.string().trim().max(80).optional(), action: z.string().trim().max(60).optional() }).strict();
 export const adminOutboxQuerySchema = z.object({ page, limit, type: z.string().trim().max(30).optional() }).strict();
 export const adminAnalyticsQuerySchema = z.object({ from: isoDate, to: isoDate }).strict();
 export const adminLiveQuerySchema = z.object({}).strict();

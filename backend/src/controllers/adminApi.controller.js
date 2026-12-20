@@ -93,8 +93,10 @@ export async function adminListDrivers(req, res) {
   if (vehicleType) filter.vehicleType = vehicleType;
   if (search) {
     const q = escapeRegex(String(search).slice(0, 80));
-    const users = await User.find({ role: 'driver', $or: [{ name: { $regex: q, $options: 'i' } }, { email: { $regex: q, $options: 'i' } }] }).select('_id');
-    filter.user = { $in: users.map(u => u._id) };
+    const rx = { $regex: q, $options: 'i' };
+    const users = await User.find({ role: 'driver', $or: [{ name: rx }, { email: rx }, { phone: rx }] }).select('_id');
+    const or = [{ user: { $in: users.map(u => u._id) } }, { vehicleNumber: rx }, { licenseNumber: rx }];
+    filter.$or = or;
   }
   const [profiles, total] = await Promise.all([
     DriverProfile.find(filter).sort({ updatedAt: -1, createdAt: -1 }).skip(skip).limit(limit).populate({ path:'user', select:'name email role' }),
@@ -217,9 +219,13 @@ export async function adminListAuditLogs(req, res) {
   ensureAdmin(req);
   const query = req.validated?.query || req.query || {};
   const { page, limit, skip } = parsePagination(query);
+  const filter = {};
+  if (query.entityType) filter.entityType = query.entityType;
+  if (query.entityId) filter.entityId = query.entityId;
+  if (query.action) filter.action = query.action;
   const [logs, total] = await Promise.all([
-    AdminAuditLog.find().sort({ createdAt: -1 }).skip(skip).limit(limit).populate('admin', 'name email').lean(),
-    AdminAuditLog.countDocuments(),
+    AdminAuditLog.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).populate('admin', 'name email').lean(),
+    AdminAuditLog.countDocuments(filter),
   ]);
   res.status(200).json({ success: true, data: { logs }, meta: meta(total, page, limit) });
 }
