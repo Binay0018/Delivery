@@ -1,6 +1,11 @@
 import { ORDER_STATUS } from '../constants/orderStatus.js';
 import { NOTIFICATION_TYPES } from '../constants/notification.js';
-import { ORDER_EVENT_NAMES, orderEvents } from '../events/orderEvents.js';
+import {
+  DRIVER_EVENT_NAMES,
+  OFFER_EVENT_NAMES,
+  ORDER_EVENT_NAMES,
+  orderEvents,
+} from '../events/orderEvents.js';
 import { Notification } from '../models/notification.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import { idOf } from '../utils/ids.js';
@@ -98,8 +103,7 @@ function buildNotificationDocs({ action, order, actorId }) {
   return [...recipients.values()];
 }
 
-export async function handleOrderLifecycleEvent(event) {
-  const docs = buildNotificationDocs(event);
+async function persistNotifications(docs) {
   if (docs.length === 0) return [];
 
   const created = await Notification.insertMany(docs);
@@ -113,6 +117,60 @@ export async function handleOrderLifecycleEvent(event) {
   return created;
 }
 
+export async function handleOrderLifecycleEvent(event) {
+  return persistNotifications(buildNotificationDocs(event));
+}
+
+export async function handleOfferLifecycleEvent(event) {
+  if (event?.action !== 'created') return [];
+  const offer = event.offer;
+  const driverId = idOf(offer?.driver);
+  if (!driverId) return [];
+
+  const offerId = idOf(offer.id ?? offer._id);
+  const orderNumber = offer.order?.orderNumber || 'your area';
+  return persistNotifications([
+    {
+      user: driverId,
+      type: NOTIFICATION_TYPES.OFFER_RECEIVED,
+      title: 'New delivery offer',
+      message: `Order ${orderNumber} is available near you. Respond before the offer expires.`,
+      data: {
+        offerId,
+        orderNumber: offer.order?.orderNumber ?? null,
+        status: offer.status,
+      },
+    },
+  ]);
+}
+
+export async function handleDriverLifecycleEvent(event) {
+  if (!['approved', 'rejected'].includes(event?.action)) return [];
+  const driver = event.driver;
+  const driverId = driver?.userId || idOf(driver?.user) || event.driverId;
+  if (!driverId) return [];
+
+  const approved = event.action === 'approved';
+  return persistNotifications([
+    {
+      user: driverId,
+      type: approved
+        ? NOTIFICATION_TYPES.DRIVER_APPROVED
+        : NOTIFICATION_TYPES.DRIVER_REJECTED,
+      title: approved ? 'Driver account approved' : 'Driver profile needs changes',
+      message: approved
+        ? 'Your driver profile is approved. Go online to receive delivery offers.'
+        : `Your driver profile was rejected${
+            driver.rejectionReason ? `: ${driver.rejectionReason}` : ''
+          }. Update and resubmit it.`,
+      data: {
+        driverId,
+        status: driver.approvalStatus ?? event.action,
+      },
+    },
+  ]);
+}
+
 /**
  * Wires the notification consumer to the process-local domain bus.
  * Called once from app.js so every HTTP/server entry point gets notifications.
@@ -124,6 +182,18 @@ export function registerNotificationListeners() {
   orderEvents.on(ORDER_EVENT_NAMES.UPDATED, (event) => {
     handleOrderLifecycleEvent(event).catch((error) => {
       console.error('[notifications] Failed to create notifications:', error);
+    });
+  });
+
+  orderEvents.on(OFFER_EVENT_NAMES.UPDATED, (event) => {
+    handleOfferLifecycleEvent(event).catch((error) => {
+      console.error('[notifications] Failed to create offer notification:', error);
+    });
+  });
+
+  orderEvents.on(DRIVER_EVENT_NAMES.UPDATED, (event) => {
+    handleDriverLifecycleEvent(event).catch((error) => {
+      console.error('[notifications] Failed to create driver notification:', error);
     });
   });
 }

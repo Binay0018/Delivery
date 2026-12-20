@@ -1,7 +1,14 @@
+import { sendDocument } from './driver.controller.js';
 import {
   listUsers as listUsersService,
   updateUserRole as updateUserRoleService,
 } from '../services/admin.service.js';
+import { dispatchOrder } from '../services/dispatch.service.js';
+import {
+  downloadDriverDocument as downloadDriverDocumentService,
+  listDriversForAdmin as listDriversForAdminService,
+  reviewDriver as reviewDriverService,
+} from '../services/driver.service.js';
 
 export async function listUsers(req, res) {
   const { users, meta } = await listUsersService(req.validated.query);
@@ -23,5 +30,52 @@ export async function updateUserRole(req, res) {
   return res.status(200).json({
     success: true,
     data: { user },
+  });
+}
+
+export async function listDrivers(req, res) {
+  const { drivers, meta } = await listDriversForAdminService({
+    filters: req.validated.query,
+  });
+
+  return res.status(200).json({
+    success: true,
+    data: { drivers },
+    meta,
+  });
+}
+
+export async function reviewDriver(req, res) {
+  const driver = await reviewDriverService({
+    actor: req.user,
+    driverId: req.validated.params.driverId,
+    status: req.validated.body.status,
+    reason: req.validated.body.reason,
+  });
+
+  return res.status(200).json({
+    success: true,
+    data: { driver },
+  });
+}
+
+export async function downloadDriverDocument(req, res) {
+  const document = await downloadDriverDocumentService({
+    actor: req.user,
+    driverId: req.validated.params.driverId,
+    documentId: req.validated.params.documentId,
+  });
+
+  return sendDocument(res, document);
+}
+
+export async function triggerOrderDispatch(req, res) {
+  const result = await dispatchOrder({
+    orderId: req.validated.params.orderId,
+  });
+
+  return res.status(200).json({
+    success: true,
+    data: result,
   });
 }

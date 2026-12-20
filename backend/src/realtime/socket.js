@@ -2,14 +2,21 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import { Server } from 'socket.io';
 import { env } from '../config/env.js';
 import { ROLES } from '../constants/roles.js';
-import { ORDER_EVENT_NAMES, orderEvents } from '../events/orderEvents.js';
+import {
+  DRIVER_EVENT_NAMES,
+  OFFER_EVENT_NAMES,
+  ORDER_EVENT_NAMES,
+  orderEvents,
+} from '../events/orderEvents.js';
 import { User } from '../models/user.model.js';
+import { updateDriverAvailability } from '../services/driver.service.js';
 import { recordDriverLocation } from '../services/location.service.js';
 import { getOrderForUser } from '../services/order.service.js';
 import { consumeLocationRateLimit } from '../services/rateLimit.service.js';
 import { verifyAccessToken } from '../services/token.service.js';
 import { ApiError } from '../utils/ApiError.js';
 import { idOf } from '../utils/ids.js';
+import { driverAvailabilitySchema } from '../validators/driver.validator.js';
 import {
   socketLocationUpdateSchema,
   subscribeOrderSchema,
@@ -175,14 +182,44 @@ function forwardDomainEvents(io) {
     }
   };
 
+  const onOfferUpdated = ({ action, offer }) => {
+    try {
+      const plain = typeof offer?.toJSON === 'function' ? offer.toJSON() : offer;
+      const driverId = idOf(plain?.driver);
+      const rooms = new Set([ADMINS_ROOM]);
+      if (driverId) rooms.add(userRoom(driverId));
+
+      const eventName = action === 'created' ? 'dispatch:offer' : 'dispatch:offer:updated';
+      io.to([...rooms]).emit(eventName, { action, offer: plain });
+    } catch (error) {
+      console.error('[socket] Failed to broadcast offer update:', error);
+    }
+  };
+
+  const onDriverUpdated = ({ action, driver }) => {
+    try {
+      const driverId = driver?.userId || idOf(driver?.user);
+      const rooms = new Set([ADMINS_ROOM]);
+      if (driverId) rooms.add(userRoom(driverId));
+
+      io.to([...rooms]).emit('driver:updated', { action, driver });
+    } catch (error) {
+      console.error('[socket] Failed to broadcast driver update:', error);
+    }
+  };
+
   orderEvents.on(ORDER_EVENT_NAMES.UPDATED, onOrderUpdated);
   orderEvents.on(ORDER_EVENT_NAMES.LOCATION, onOrderLocation);
   orderEvents.on(ORDER_EVENT_NAMES.NOTIFICATION_CREATED, onNotificationCreated);
+  orderEvents.on(OFFER_EVENT_NAMES.UPDATED, onOfferUpdated);
+  orderEvents.on(DRIVER_EVENT_NAMES.UPDATED, onDriverUpdated);
 
   return () => {
     orderEvents.off(ORDER_EVENT_NAMES.UPDATED, onOrderUpdated);
     orderEvents.off(ORDER_EVENT_NAMES.LOCATION, onOrderLocation);
     orderEvents.off(ORDER_EVENT_NAMES.NOTIFICATION_CREATED, onNotificationCreated);
+    orderEvents.off(OFFER_EVENT_NAMES.UPDATED, onOfferUpdated);
+    orderEvents.off(DRIVER_EVENT_NAMES.UPDATED, onDriverUpdated);
   };
 }
 
@@ -303,6 +340,32 @@ export async function initSocketServer(httpServer, { redisClient = null } = {}) 
           input,
         });
         respond({ ok: true, data: { location } });
+      } catch (error) {
+        handleSocketError(respond, error);
+      }
+    });
+
+    socket.on('driver:availability:update', async (payload, ack) => {
+      const respond = typeof ack === 'function' ? ack : () => {};
+
+      try {
+        const input = driverAvailabilitySchema.parse(payload ?? {});
+
+        const limit = await consumeLocationRateLimit(user._id);
+        if (!limit.allowed) {
+          const retryAfterSeconds = Math.max(
+            1,
+            Math.ceil((limit.resetAt - Date.now()) / 1000),
+          );
+          throw ApiError.tooManyRequests(
+            'TOO_MANY_REQUESTS',
+            'Too many availability updates. Please slow down.',
+            { retryAfterSeconds },
+          );
+        }
+
+        const profile = await updateDriverAvailability({ actor: user, input });
+        respond({ ok: true, data: { profile } });
       } catch (error) {
         handleSocketError(respond, error);
       }

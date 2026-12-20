@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { env } from '../config/env.js';
 import { ROLES } from '../constants/roles.js';
+import { DriverProfile } from '../models/driverProfile.model.js';
 import { User } from '../models/user.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import {
@@ -43,6 +44,18 @@ export async function registerUser({ name, email, password, role = ROLES.CUSTOME
       throw ApiError.conflict('EMAIL_ALREADY_EXISTS', 'An account with this email already exists');
     }
     throw error;
+  }
+
+  if (role === ROLES.DRIVER) {
+    // Start every new driver in the pending-approval queue. Failures here must
+    // not break signup; the driver endpoints lazily ensure the profile too.
+    await DriverProfile.updateOne(
+      { user: user._id },
+      { $setOnInsert: { user: user._id, approvalStatus: 'pending' } },
+      { upsert: true },
+    ).catch((error) => {
+      console.error('[drivers] Failed to create pending driver profile:', error);
+    });
   }
 
   const refresh = await issueRefreshToken(user._id);

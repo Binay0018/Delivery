@@ -4,6 +4,10 @@ import {
   MAX_SERVICE_CAPACITY_KG,
   SERVICE_TYPE_IDS,
 } from '../constants/pricingCatalog.js';
+import {
+  ALL_DISPATCH_STATUSES,
+  DISPATCH_STATUS,
+} from '../constants/driver.js';
 import { ALL_ORDER_STATUSES, ORDER_STATUS } from '../constants/orderStatus.js';
 import { pricingSchema, routeSummarySchema } from './pricing.schema.js';
 
@@ -101,6 +105,38 @@ const statusHistorySchema = new mongoose.Schema(
   { _id: false },
 );
 
+const dispatchSchema = new mongoose.Schema(
+  {
+    status: {
+      type: String,
+      enum: {
+        values: ALL_DISPATCH_STATUSES,
+        message: 'Dispatch status must be one of: {VALUES}',
+      },
+      default: DISPATCH_STATUS.SEARCHING,
+      required: true,
+    },
+    wave: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    lastDispatchedAt: {
+      type: Date,
+      default: null,
+    },
+    nextAttemptAt: {
+      type: Date,
+      default: null,
+    },
+    exhaustedAt: {
+      type: Date,
+      default: null,
+    },
+  },
+  { _id: false },
+);
+
 const orderSchema = new mongoose.Schema(
   {
     orderNumber: {
@@ -166,6 +202,15 @@ const orderSchema = new mongoose.Schema(
       ref: 'Quote',
       default: null,
     },
+    acceptedOffer: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'DriverOffer',
+      default: null,
+    },
+    dispatch: {
+      type: dispatchSchema,
+      default: () => ({}),
+    },
     notes: {
       type: String,
       trim: true,
@@ -223,5 +268,8 @@ orderSchema.index({ status: 1, createdAt: -1 });
 
 // Dispatch/ops filtering by vehicle type.
 orderSchema.index({ serviceType: 1, status: 1, createdAt: -1 });
+
+// Dispatch sweeper / retry scanning: pending orders waiting for a wave.
+orderSchema.index({ status: 1, 'dispatch.status': 1, 'dispatch.nextAttemptAt': 1 });
 
 export const Order = mongoose.model('Order', orderSchema);

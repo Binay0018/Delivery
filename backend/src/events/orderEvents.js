@@ -18,5 +18,13 @@ export const ORDER_EVENT_NAMES = Object.freeze({
   NOTIFICATION_CREATED: 'notification.created',
 });
 
+export const DRIVER_EVENT_NAMES = Object.freeze({
+  UPDATED: 'driver.updated',
+});
+
+export const OFFER_EVENT_NAMES = Object.freeze({
+  UPDATED: 'offer.updated',
+});
+
 export const orderEvents = new EventEmitter();
 orderEvents.setMaxListeners(50);

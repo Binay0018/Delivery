@@ -86,6 +86,7 @@ export async function requestExternal(url, options = {}) {
     cacheTtlMs = 0,
     serviceName = 'external service',
     fallback = null,
+    binary = false,
   } = options;
 
   if (cacheKey && cacheTtlMs > 0) {
@@ -136,7 +137,9 @@ export async function requestExternal(url, options = {}) {
     clearTimeout(timeoutId);
 
     if (response.status === 429 || response.status >= 500) {
-      const text = await response.text().catch(() => '');
+      const text = binary
+        ? await response.arrayBuffer().then((buffer) => Buffer.from(buffer).toString('utf8')).catch(() => '')
+        : await response.text().catch(() => '');
       lastError = new ExternalServiceError(
         `${serviceName} returned HTTP ${response.status}${errorDetail(text)}`,
         { service: serviceName, status: response.status },
@@ -165,15 +168,19 @@ export async function requestExternal(url, options = {}) {
       throw error;
     }
 
-    const text = await response.text();
+    const text = binary ? '' : await response.text();
+    const buffer = binary
+      ? Buffer.from(await response.arrayBuffer())
+      : null;
     const value = {
       status: response.status,
       ok: response.ok,
       headers: response.headers,
       text,
+      ...(binary ? { buffer } : {}),
       json() {
         try {
-          return JSON.parse(text);
+          return JSON.parse(binary ? buffer.toString('utf8') : text);
         } catch (error) {
           throw new ExternalServiceError(`${serviceName} returned invalid JSON`, {
             service: serviceName,

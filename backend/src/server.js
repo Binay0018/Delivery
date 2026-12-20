@@ -6,6 +6,7 @@ import { env } from './config/env.js';
 import { disconnectRedis, initRedis } from './config/redis.js';
 import { logActiveProviders } from './providers/index.js';
 import { closeSocketServer, initSocketServer } from './realtime/socket.js';
+import { startDispatchScheduler, stopDispatchScheduler } from './services/dispatch.service.js';
 
 let server = null;
 let io = null;
@@ -22,6 +23,8 @@ async function start() {
 
   server = http.createServer(app);
   io = await initSocketServer(server, { redisClient });
+
+  startDispatchScheduler();
 
   await new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -52,6 +55,7 @@ async function shutdown(reason, exitCode = 0) {
     if (io) {
       // io.close() disconnects sockets and closes the attached HTTP server.
       await closeSocketServer(io);
+      stopDispatchScheduler();
       io = null;
       server = null;
     }

@@ -5,13 +5,23 @@ import {
   canTransition,
   rolesAllowedForTransition,
 } from '../constants/orderStatus.js';
+import {
+  DISPATCH_STATUS,
+  DRIVER_APPROVAL_STATUS,
+} from '../constants/driver.js';
 import { ROLES } from '../constants/roles.js';
 import { ORDER_EVENT_NAMES, orderEvents } from '../events/orderEvents.js';
+import { DriverProfile } from '../models/driverProfile.model.js';
 import { Order } from '../models/order.model.js';
 import { User } from '../models/user.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import { idOf, sameId } from '../utils/ids.js';
 import { deleteKey, getJson, setJson } from './cache.service.js';
+import {
+  cancelPendingOffersForOrder,
+  dispatchOrder,
+  releaseDriverOrderLock,
+} from './dispatch.service.js';
 import {
   attachQuoteToOrder,
   claimQuoteForOrder,
@@ -155,6 +165,16 @@ export async function createOrder({ customerId, input }) {
 
         await order.populate(ORDER_POPULATE);
         emitOrderUpdated('created', order, customerId);
+
+        // Start nearest-driver dispatch immediately. Dispatch failures must
+        // never lose the already-created order; admins can retry dispatch.
+        try {
+          const dispatchResult = await dispatchOrder({ orderId: order._id });
+          if (dispatchResult?.order) return dispatchResult.order;
+        } catch (dispatchError) {
+          console.error('[dispatch] initial dispatch failed:', dispatchError);
+        }
+
         return order;
       } catch (error) {
         // A random order number collided with an existing one: retry with a new suffix.
@@ -257,6 +277,23 @@ export async function assignDriver({ actor, orderId, driverId }) {
     throw ApiError.badRequest('INVALID_DRIVER', 'The selected user is not a driver');
   }
 
+  const driverProfile = await DriverProfile.findOne({ user: driver._id });
+  if (!driverProfile || driverProfile.approvalStatus !== DRIVER_APPROVAL_STATUS.APPROVED) {
+    throw ApiError.conflict(
+      'DRIVER_NOT_APPROVED',
+      'Driver must have an approved profile before being assigned an order',
+    );
+  }
+  if (driverProfile.vehicleType !== order.serviceType) {
+    throw ApiError.badRequest(
+      'DRIVER_VEHICLE_MISMATCH',
+      `Driver vehicle type "${driverProfile.vehicleType || 'unknown'}" cannot handle a "${order.serviceType}" order`,
+    );
+  }
+  if (driverProfile.activeOrder) {
+    throw ApiError.conflict('DRIVER_BUSY', 'Driver already has an active delivery offer assignment');
+  }
+
   assertTransitionAllowed(order, ORDER_STATUS.ASSIGNED);
   assertRoleAllowed(order, ORDER_STATUS.ASSIGNED, actor.role);
 
@@ -271,6 +308,8 @@ export async function assignDriver({ actor, orderId, driverId }) {
         driver: driver._id,
         status: ORDER_STATUS.ASSIGNED,
         assignedAt: now,
+        'dispatch.status': DISPATCH_STATUS.ASSIGNED,
+        'dispatch.nextAttemptAt': null,
       },
       $push: {
         statusHistory: {
@@ -287,6 +326,12 @@ export async function assignDriver({ actor, orderId, driverId }) {
   if (!updated) {
     throw concurrentChangeError(order.status, ORDER_STATUS.ASSIGNED);
   }
+
+  await cancelPendingOffersForOrder({
+    orderId: updated._id,
+    reason: 'Order assigned to another driver',
+    now,
+  }).catch((error) => console.error('[dispatch] failed to cancel offers:', error));
 
   await deleteKey(orderDetailCacheKey(updated._id));
   emitOrderUpdated('assigned', updated, actor._id);
@@ -335,6 +380,13 @@ export async function updateOrderStatus({ actor, orderId, toStatus, note }) {
     throw concurrentChangeError(order.status, toStatus);
   }
 
+  if (toStatus === ORDER_STATUS.DELIVERED) {
+    await releaseDriverOrderLock({
+      driverId: updated.driver?._id ?? updated.driver,
+      orderId: updated._id,
+    }).catch((error) => console.error('[dispatch] failed to release driver lock:', error));
+  }
+
   await deleteKey(orderDetailCacheKey(updated._id));
   emitOrderUpdated('status_updated', updated, actor._id);
   return updated;
@@ -359,6 +411,8 @@ export async function cancelOrder({ actor, orderId, reason }) {
         status: ORDER_STATUS.CANCELLED,
         cancelledAt: now,
         cancellationReason: reason ?? null,
+        'dispatch.status': DISPATCH_STATUS.CANCELLED,
+        'dispatch.nextAttemptAt': null,
       },
       $push: {
         statusHistory: {
@@ -374,6 +428,19 @@ export async function cancelOrder({ actor, orderId, reason }) {
 
   if (!updated) {
     throw concurrentChangeError(order.status, ORDER_STATUS.CANCELLED);
+  }
+
+  await cancelPendingOffersForOrder({
+    orderId: updated._id,
+    reason: 'Order cancelled',
+    now,
+  }).catch((error) => console.error('[dispatch] failed to cancel offers:', error));
+
+  if (updated.driver) {
+    await releaseDriverOrderLock({
+      driverId: updated.driver._id ?? updated.driver,
+      orderId: updated._id,
+    }).catch((error) => console.error('[dispatch] failed to release driver lock:', error));
   }
 
   await deleteKey(orderDetailCacheKey(updated._id));

@@ -9,15 +9,25 @@ const notificationDataSchema = new mongoose.Schema(
     orderId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Order',
-      required: true,
+      default: null,
     },
     orderNumber: {
       type: String,
-      required: true,
+      default: null,
     },
     status: {
       type: String,
-      required: true,
+      default: null,
+    },
+    offerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'DriverOffer',
+      default: null,
+    },
+    driverId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
     },
   },
   { _id: false },

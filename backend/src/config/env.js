@@ -145,6 +145,17 @@ const envSchema = z
     // Fare quotes are single-use and expire quickly so prices cannot go stale.
     QUOTE_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(900),
 
+    // Driver dispatch: nearest-driver search radius, wave size, offer timeout,
+    // timeout sweeper cadence, and how fresh a driver's GPS heartbeat must be.
+    DISPATCH_RADIUS_KM: z.coerce.number().min(0.5).max(200).default(15),
+    DISPATCH_OFFER_LIMIT: z.coerce.number().int().min(1).max(20).default(3),
+    DISPATCH_OFFER_TIMEOUT_SECONDS: z.coerce.number().int().min(3).max(300).default(30),
+    DISPATCH_SWEEP_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(60).default(5),
+    DISPATCH_PRESENCE_TTL_SECONDS: z.coerce.number().int().min(10).max(600).default(90),
+
+    // Local storage provider root. Relative paths resolve against backend/.
+    UPLOAD_DIR: z.string().trim().min(1).max(300).default('uploads'),
+
     // Set true only behind a trusted reverse proxy (correct client IPs for rate limiting).
     TRUST_PROXY: booleanFromString(false),
 

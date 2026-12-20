@@ -1,6 +1,13 @@
 import { Router } from 'express';
 import { ROLES } from '../constants/roles.js';
-import { listUsers, updateUserRole } from '../controllers/admin.controller.js';
+import {
+  downloadDriverDocument,
+  listDrivers,
+  listUsers,
+  reviewDriver,
+  triggerOrderDispatch,
+  updateUserRole,
+} from '../controllers/admin.controller.js';
 import { listDriverLocations } from '../controllers/location.controller.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
@@ -9,7 +16,14 @@ import {
   updateUserRoleSchema,
   userIdParamsSchema,
 } from '../validators/admin.validator.js';
+import {
+  driverAdminDocumentParamsSchema,
+  driverApprovalSchema,
+  driverIdParamsSchema,
+  listDriversQuerySchema,
+} from '../validators/driver.validator.js';
 import { driverLocationsQuerySchema } from '../validators/location.validator.js';
+import { orderIdParamsSchema } from '../validators/order.validator.js';
 
 const router = Router();
 
@@ -22,6 +36,28 @@ router.patch(
   '/users/:userId/role',
   validate({ params: userIdParamsSchema, body: updateUserRoleSchema }),
   updateUserRole,
+);
+
+// Driver onboarding approval queue and private document review.
+router.get('/drivers', validate({ query: listDriversQuerySchema }), listDrivers);
+
+router.patch(
+  '/drivers/:driverId/approval',
+  validate({ params: driverIdParamsSchema, body: driverApprovalSchema }),
+  reviewDriver,
+);
+
+router.get(
+  '/drivers/:driverId/documents/:documentId',
+  validate({ params: driverAdminDocumentParamsSchema }),
+  downloadDriverDocument,
+);
+
+// Manually trigger the nearest-driver dispatch wave for a pending order.
+router.post(
+  '/orders/:orderId/dispatch',
+  validate({ params: orderIdParamsSchema }),
+  triggerOrderDispatch,
 );
 
 // Live map of the latest shared location per driver.

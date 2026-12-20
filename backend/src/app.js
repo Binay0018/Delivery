@@ -40,8 +40,16 @@ app.use(
   }),
 );
 
-// Parse JSON bodies with a small size limit (auth payloads are tiny).
-app.use(express.json({ limit: '10kb' }));
+// Parse JSON bodies with a small size limit (auth payloads are tiny). Driver
+// document uploads are base64 JSON and get a route-specific larger limit.
+const smallJsonParser = express.json({ limit: '10kb' });
+const documentJsonParser = express.json({ limit: '4mb' });
+app.use((req, res, next) => {
+  if (req.path === '/api/v1/drivers/me/documents' && req.method === 'POST') {
+    return documentJsonParser(req, res, next);
+  }
+  return smallJsonParser(req, res, next);
+});
 
 // Parse the refresh-token cookie into req.cookies.
 app.use(cookieParser());
