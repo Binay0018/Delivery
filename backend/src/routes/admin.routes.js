@@ -10,6 +10,7 @@ import {
   updateUserRole,
 } from '../controllers/admin.controller.js';
 import { listDriverLocations } from '../controllers/location.controller.js';
+import { assignDriver } from '../services/order.service.js';
 import { adminListOrders, adminGetOrder, adminListDrivers, adminGetDriver, adminApproveDriver, adminListPayments, adminListPayouts, adminListVehicleTypes, adminUpdateVehicleType, adminListAuditLogs, adminAnalyticsSummary, adminLive, adminOutbox } from '../controllers/adminApi.controller.js';
 import { adminOrdersQuerySchema, adminDriversQuerySchema, adminPaymentsQuerySchema, adminPayoutsQuerySchema, adminAuditQuerySchema, adminOutboxQuerySchema, adminAnalyticsQuerySchema, adminLiveQuerySchema, adminVehicleTypesQuerySchema } from '../validators/adminApi.validator.js';
 import { overrideOrderOtp, markPayoutPaid, refundPaymentById, listIssues, resolveIssue } from '../controllers/phase3.controller.js';

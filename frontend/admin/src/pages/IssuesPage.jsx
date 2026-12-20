@@ -37,7 +37,7 @@ export default function IssuesPage({ onChanged }) {
     if (!selected) return;
     setBusy('resolve');
     try {
-      await api.patch(`/api/v1/admin/issues/${selected._id}/resolve`, { resolutionNote });
+      await api.patch(`/api/v1/admin/issues/${selected._id}`, { resolutionNote });
       push('Issue resolved');
       setSelected(null); setNote('');
       await load();

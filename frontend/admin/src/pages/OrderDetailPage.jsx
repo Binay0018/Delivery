@@ -75,7 +75,7 @@ export default function OrderDetailPage() {
     if (!isReasonValid(reason)) { push('Cancel reason must be at least 5 characters', 'error'); return; }
     setBusy('cancel');
     try {
-      await api.post(`/api/v1/orders/${id}/cancel`, { reason });
+      await api.patch(`/api/v1/orders/${id}/cancel`, { reason });
       push('Order cancelled');
       setCancelOpen(false); setCancelReason('');
       await load();
