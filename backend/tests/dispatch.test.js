@@ -149,15 +149,15 @@ describe('Dispatch and offers', () => {
     expect(offer.status).toBe(OFFER_STATUS.ACCEPTED);
   });
 
-  test('only one driver can accept the same offer/order race', async () => {
+  test('only one driver can accept the same order race (concurrent accepts)', async () => {
     await createUser({ name: 'Customer', email: 'race-customer@example.com', role: ROLES.CUSTOMER });
-    const { token: driverOneToken } = await seedApprovedDriver({
+    const { token: driverOneToken, driver: driverOne } = await seedApprovedDriver({
       name: 'Driver One',
       email: 'race1@example.com',
       lat: 12.972,
       lng: 77.595,
     });
-    const { token: driverTwoToken } = await seedApprovedDriver({
+    const { token: driverTwoToken, driver: driverTwo } = await seedApprovedDriver({
       name: 'Driver Two',
       email: 'race2@example.com',
       lat: 12.9721,
@@ -166,14 +166,26 @@ describe('Dispatch and offers', () => {
     const customerToken = await loginAs('race-customer@example.com');
     const order = await createOrderAs(customerToken, validOrder());
 
+    // One-at-a-time dispatch gives first offer to nearest driver; create a second
+    // pending offer to simulate a race window and verify atomic DB claims.
     const offersOne = await api().get('/api/v1/drivers/me/offers?status=pending').set(bearer(driverOneToken));
-    const offersTwo = await api().get('/api/v1/drivers/me/offers?status=pending').set(bearer(driverTwoToken));
     expect(offersOne.body.data.offers).toHaveLength(1);
-    expect(offersTwo.body.data.offers).toHaveLength(1);
+    const existingOffer = offersOne.body.data.offers[0];
+
+    const secondDriver = String(existingOffer.driver) === String(driverOne._id) ? driverTwo : driverOne;
+    const secondToken = String(existingOffer.driver) === String(driverOne._id) ? driverTwoToken : driverOneToken;
+    const secondOffer = await DriverOffer.create({
+      order: order.id,
+      driver: secondDriver._id,
+      status: OFFER_STATUS.PENDING,
+      distanceMeters: 120,
+      wave: 1,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
 
     const [r1, r2] = await Promise.all([
-      api().post(`/api/v1/drivers/me/offers/${offersOne.body.data.offers[0].id}/accept`).set(bearer(driverOneToken)).send({}),
-      api().post(`/api/v1/drivers/me/offers/${offersTwo.body.data.offers[0].id}/accept`).set(bearer(driverTwoToken)).send({}),
+      api().post(`/api/v1/drivers/me/offers/${existingOffer.id}/accept`).set(bearer(String(existingOffer.driver) === String(driverOne._id) ? driverOneToken : driverTwoToken)).send({}),
+      api().post(`/api/v1/drivers/me/offers/${secondOffer._id}/accept`).set(bearer(secondToken)).send({}),
     ]);
 
     const statuses = [r1.status, r2.status].sort();
@@ -184,7 +196,7 @@ describe('Dispatch and offers', () => {
     expect(stored.driver).toBeTruthy();
   });
 
-  test('a declined/expired offer flow allows redispatch and admin can trigger dispatch', async () => {
+  test('decline with no other drivers marks order no_driver_found and admin can retry dispatch', async () => {
     const admin = await createUser({ name: 'Admin', email: 'admin2@example.com', role: ROLES.ADMIN });
     await createUser({ name: 'Customer', email: 'customer2@example.com', role: ROLES.CUSTOMER });
     const { token: driverToken } = await seedApprovedDriver({
@@ -207,14 +219,55 @@ describe('Dispatch and offers', () => {
     expect(declineRes.status).toBe(200);
     expect(declineRes.body.data.offer.status).toBe(OFFER_STATUS.DECLINED);
 
-    // No other candidates -> order can become exhausted; admin dispatch endpoint should respond.
+    const stored = await Order.findById(order.id);
+    expect(stored.status).toBe(ORDER_STATUS.NO_DRIVER_FOUND);
+
+    // Admin retry (dispatch endpoint supports no_driver_found retry)
     const adminDispatch = await api()
       .post(`/api/v1/admin/orders/${order.id}/dispatch`)
       .set(bearer(adminToken))
       .send({});
     expect(adminDispatch.status).toBe(200);
-    expect([DISPATCH_STATUS.SEARCHING, DISPATCH_STATUS.EXHAUSTED, DISPATCH_STATUS.ASSIGNED]).toContain(
-      adminDispatch.body.data.order.dispatch?.status ?? adminDispatch.body.data.order.dispatchStatus,
-    );
+    expect([ORDER_STATUS.PENDING, ORDER_STATUS.NO_DRIVER_FOUND]).toContain(adminDispatch.body.data.order.status);
   });
+
+  test('offers go to one nearest driver at a time and nobody is offered twice', async () => {
+    await createUser({ name: 'Customer Seq', email: 'seq-customer@example.com', role: ROLES.CUSTOMER });
+    const { token: farToken, driver: farDriver } = await seedApprovedDriver({
+      name: 'Far Driver',
+      email: 'far@example.com',
+      lat: 12.9745,
+      lng: 77.5990,
+      vehicleType: 'two_wheeler',
+    });
+    const { token: nearToken, driver: nearDriver } = await seedApprovedDriver({
+      name: 'Near Driver',
+      email: 'near2@example.com',
+      lat: 12.9717,
+      lng: 77.5947,
+      vehicleType: 'two_wheeler',
+    });
+    const customerToken = await loginAs('seq-customer@example.com');
+    const order = await createOrderAs(customerToken, validOrder());
+
+    const nearOffers = await api().get('/api/v1/drivers/me/offers?status=pending').set(bearer(nearToken));
+    const farOffers = await api().get('/api/v1/drivers/me/offers?status=pending').set(bearer(farToken));
+    expect(nearOffers.body.data.offers).toHaveLength(1);
+    expect(farOffers.body.data.offers).toHaveLength(0);
+
+    const offerId = nearOffers.body.data.offers[0].id;
+    const declineRes = await api().post(`/api/v1/drivers/me/offers/${offerId}/decline`).set(bearer(nearToken)).send({ reason: 'Busy' });
+    expect(declineRes.status).toBe(200);
+
+    const nearAfter = await api().get('/api/v1/drivers/me/offers?status=pending').set(bearer(nearToken));
+    const farAfter = await api().get('/api/v1/drivers/me/offers?status=pending').set(bearer(farToken));
+    expect(nearAfter.body.data.offers).toHaveLength(0);
+    expect(farAfter.body.data.offers).toHaveLength(1);
+
+    const offersForNear = await DriverOffer.find({ order: order.id, driver: nearDriver._id });
+    const offersForFar = await DriverOffer.find({ order: order.id, driver: farDriver._id });
+    expect(offersForNear).toHaveLength(1);
+    expect(offersForFar).toHaveLength(1);
+  });
+
 });

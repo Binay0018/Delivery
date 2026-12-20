@@ -6,6 +6,7 @@ import {
   listOrders as listOrdersService,
   updateOrderStatus as updateOrderStatusService,
 } from '../services/order.service.js';
+import { retryOrderDispatch } from '../services/dispatch.service.js';
 
 export async function createOrder(req, res) {
   const order = await createOrderService({
@@ -81,5 +82,17 @@ export async function cancelOrder(req, res) {
   return res.status(200).json({
     success: true,
     data: { order },
+  });
+}
+
+export async function retryDispatch(req, res) {
+  const result = await retryOrderDispatch({
+    actor: req.user,
+    orderId: req.validated.params.orderId,
+  });
+
+  return res.status(200).json({
+    success: true,
+    data: { order: result.order, offers: result.offers, createdCount: result.createdCount },
   });
 }

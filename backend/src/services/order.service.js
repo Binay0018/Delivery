@@ -277,21 +277,8 @@ export async function assignDriver({ actor, orderId, driverId }) {
     throw ApiError.badRequest('INVALID_DRIVER', 'The selected user is not a driver');
   }
 
-  let driverProfile = await DriverProfile.findOne({ user: driver._id });
-  if (!driverProfile) {
-    // Backward-compatible convenience for admin/manual assignment flows: create a
-    // minimal approved profile when one does not exist yet.
-    driverProfile = await DriverProfile.create({
-      user: driver._id,
-      approvalStatus: DRIVER_APPROVAL_STATUS.APPROVED,
-      vehicleType: order.serviceType,
-      vehicleNumber: `ADMIN-${String(driver._id).slice(-6).toUpperCase()}`,
-      approvedAt: new Date(),
-      approvedBy: actor._id,
-    });
-  }
-
-  if (driverProfile.approvalStatus !== DRIVER_APPROVAL_STATUS.APPROVED) {
+  const driverProfile = await DriverProfile.findOne({ user: driver._id });
+  if (!driverProfile || driverProfile.approvalStatus !== DRIVER_APPROVAL_STATUS.APPROVED) {
     throw ApiError.conflict(
       'DRIVER_NOT_APPROVED',
       'Driver must have an approved profile before being assigned an order',
@@ -312,10 +299,10 @@ export async function assignDriver({ actor, orderId, driverId }) {
 
   const now = new Date();
 
-  // Conditional update: only succeeds while the order is still pending and
-  // unassigned, so two admins assigning different drivers cannot both win.
+  // Conditional update: only succeeds while the order is still unassigned and
+  // in a dispatchable state, so two admins cannot both win.
   const updated = await Order.findOneAndUpdate(
-    { _id: order._id, status: ORDER_STATUS.PENDING, driver: null },
+    { _id: order._id, status: { $in: [ORDER_STATUS.PENDING, ORDER_STATUS.NO_DRIVER_FOUND] }, driver: null },
     {
       $set: {
         driver: driver._id,

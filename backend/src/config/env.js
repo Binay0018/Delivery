@@ -147,9 +147,9 @@ const envSchema = z
 
     // Driver dispatch: nearest-driver search radius, wave size, offer timeout,
     // timeout sweeper cadence, and how fresh a driver's GPS heartbeat must be.
-    DISPATCH_RADIUS_KM: z.coerce.number().min(0.5).max(200).default(15),
-    DISPATCH_OFFER_LIMIT: z.coerce.number().int().min(1).max(20).default(3),
-    DISPATCH_OFFER_TIMEOUT_SECONDS: z.coerce.number().int().min(3).max(300).default(30),
+    DISPATCH_RADIUS_KM: z.coerce.number().min(0.5).max(200).default(8),
+    DISPATCH_OFFER_LIMIT: z.coerce.number().int().min(1).max(20).default(1),
+    DISPATCH_OFFER_TIMEOUT_SECONDS: z.coerce.number().int().min(3).max(300).default(20),
     DISPATCH_SWEEP_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(60).default(5),
     DISPATCH_PRESENCE_TTL_SECONDS: z.coerce.number().int().min(10).max(600).default(90),
 

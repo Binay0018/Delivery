@@ -2,6 +2,7 @@ import { ROLES } from './roles.js';
 
 export const ORDER_STATUS = Object.freeze({
   PENDING: 'pending',
+  NO_DRIVER_FOUND: 'no_driver_found',
   ASSIGNED: 'assigned',
   PICKED_UP: 'picked_up',
   IN_TRANSIT: 'in_transit',
@@ -34,7 +35,8 @@ export const TRACKABLE_ORDER_STATUSES = Object.freeze([
  * delivered and cancelled are terminal: no outgoing transitions.
  */
 export const ORDER_TRANSITIONS = Object.freeze({
-  [ORDER_STATUS.PENDING]: Object.freeze([ORDER_STATUS.ASSIGNED, ORDER_STATUS.CANCELLED]),
+  [ORDER_STATUS.PENDING]: Object.freeze([ORDER_STATUS.ASSIGNED, ORDER_STATUS.NO_DRIVER_FOUND, ORDER_STATUS.CANCELLED]),
+  [ORDER_STATUS.NO_DRIVER_FOUND]: Object.freeze([ORDER_STATUS.PENDING, ORDER_STATUS.ASSIGNED, ORDER_STATUS.CANCELLED]),
   [ORDER_STATUS.ASSIGNED]: Object.freeze([ORDER_STATUS.PICKED_UP, ORDER_STATUS.CANCELLED]),
   [ORDER_STATUS.PICKED_UP]: Object.freeze([ORDER_STATUS.IN_TRANSIT]),
   [ORDER_STATUS.IN_TRANSIT]: Object.freeze([ORDER_STATUS.DELIVERED]),
@@ -51,6 +53,12 @@ export const ORDER_TRANSITIONS = Object.freeze({
  */
 export const ORDER_TRANSITION_ROLES = Object.freeze({
   [ORDER_STATUS.PENDING]: Object.freeze({
+    [ORDER_STATUS.ASSIGNED]: Object.freeze([ROLES.ADMIN]),
+    [ORDER_STATUS.NO_DRIVER_FOUND]: Object.freeze([ROLES.ADMIN]),
+    [ORDER_STATUS.CANCELLED]: Object.freeze([ROLES.CUSTOMER, ROLES.ADMIN]),
+  }),
+  [ORDER_STATUS.NO_DRIVER_FOUND]: Object.freeze({
+    [ORDER_STATUS.PENDING]: Object.freeze([ROLES.CUSTOMER, ROLES.ADMIN]),
     [ORDER_STATUS.ASSIGNED]: Object.freeze([ROLES.ADMIN]),
     [ORDER_STATUS.CANCELLED]: Object.freeze([ROLES.CUSTOMER, ROLES.ADMIN]),
   }),

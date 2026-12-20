@@ -59,58 +59,72 @@ function pendingOfferConflict() {
   );
 }
 
+const DEFAULT_RADIUS_STEPS_KM = [3, 5, 8];
+
 async function findNearbyDrivers({ order, now, limit, radiusKm, presenceTtlSeconds, excludeDriverIds }) {
   const presenceCutoff = new Date(now.getTime() - presenceTtlSeconds * 1000);
-  const criteria = {
-    approvalStatus: DRIVER_APPROVAL_STATUS.APPROVED,
-    isOnline: true,
-    vehicleType: order.serviceType,
-    activeOrder: null,
-    locationUpdatedAt: { $gte: presenceCutoff },
-    location: {
-      $nearSphere: {
-        $geometry: {
-          type: 'Point',
-          coordinates: [order.pickup.lng, order.pickup.lat],
-        },
-        $maxDistance: Math.round(radiusKm * 1000),
-      },
-    },
-  };
+  const radii = Array.isArray(radiusKm)
+    ? radiusKm
+    : radiusKm && radiusKm < 8
+      ? [radiusKm]
+      : DEFAULT_RADIUS_STEPS_KM;
 
-  if (excludeDriverIds.length > 0) {
-    criteria.user = { $nin: excludeDriverIds };
+  for (const radius of radii) {
+    const criteria = {
+      approvalStatus: DRIVER_APPROVAL_STATUS.APPROVED,
+      isOnline: true,
+      vehicleType: order.serviceType,
+      activeOrder: null,
+      locationUpdatedAt: { $gte: presenceCutoff },
+      location: {
+        $nearSphere: {
+          $geometry: {
+            type: 'Point',
+            coordinates: [order.pickup.lng, order.pickup.lat],
+          },
+          $maxDistance: Math.round(radius * 1000),
+        },
+      },
+    };
+
+    if (excludeDriverIds.length > 0) {
+      criteria.user = { $nin: excludeDriverIds };
+    }
+
+    // Fetch a few extra candidates so drivers with a manually assigned active
+    // order can be filtered out while still filling the wave.
+    const fetchLimit = Math.min(Math.max(limit * 3, limit), 60);
+    const candidates = await DriverProfile.find(criteria).limit(fetchLimit).lean();
+    if (candidates.length === 0) continue;
+
+    const candidateUserIds = candidates.map((candidate) => candidate.user);
+    const busyDrivers = await Order.distinct('driver', {
+      driver: { $in: candidateUserIds },
+      status: { $in: ACTIVE_DELIVERY_STATUSES },
+    });
+    const busySet = new Set(busyDrivers.filter(Boolean).map((id) => idOf(id)));
+
+    const available = candidates
+      .filter((candidate) => !busySet.has(idOf(candidate.user)))
+      .slice(0, limit)
+      .map((candidate) => {
+        const [lng, lat] = candidate.location.coordinates;
+        return {
+          driver: candidate.user,
+          distanceMeters: Math.round(
+            haversineMeters(
+              { lat, lng },
+              { lat: order.pickup.lat, lng: order.pickup.lng },
+            ),
+          ),
+        };
+      })
+      .sort((a, b) => a.distanceMeters - b.distanceMeters);
+
+    if (available.length > 0) return available;
   }
 
-  // Fetch a few extra candidates so drivers with a manually assigned active
-  // order can be filtered out while still filling the wave.
-  const fetchLimit = Math.min(Math.max(limit * 3, limit), 60);
-  const candidates = await DriverProfile.find(criteria).limit(fetchLimit).lean();
-  if (candidates.length === 0) return [];
-
-  const candidateUserIds = candidates.map((candidate) => candidate.user);
-  const busyDrivers = await Order.distinct('driver', {
-    driver: { $in: candidateUserIds },
-    status: { $in: ACTIVE_DELIVERY_STATUSES },
-  });
-  const busySet = new Set(busyDrivers.filter(Boolean).map((id) => idOf(id)));
-
-  return candidates
-    .filter((candidate) => !busySet.has(idOf(candidate.user)))
-    .slice(0, limit)
-    .map((candidate) => {
-      const [lng, lat] = candidate.location.coordinates;
-      return {
-        driver: candidate.user,
-        distanceMeters: Math.round(
-          haversineMeters(
-            { lat, lng },
-            { lat: order.pickup.lat, lng: order.pickup.lng },
-          ),
-        ),
-      };
-    })
-    .sort((a, b) => a.distanceMeters - b.distanceMeters);
+  return [];
 }
 
 /**
@@ -168,17 +182,29 @@ export async function dispatchOrder({
       { _id: order._id, status: ORDER_STATUS.PENDING, driver: null },
       {
         $set: {
+          status: ORDER_STATUS.NO_DRIVER_FOUND,
           'dispatch.status': DISPATCH_STATUS.EXHAUSTED,
           'dispatch.exhaustedAt': now,
           'dispatch.nextAttemptAt': null,
+        },
+        $push: {
+          statusHistory: {
+            status: ORDER_STATUS.NO_DRIVER_FOUND,
+            changedBy: order.customer,
+            changedAt: now,
+            note: 'No driver was available nearby',
+          },
         },
       },
       { returnDocument: 'after', runValidators: true },
     ).populate(ORDER_POPULATE);
 
     await deleteKey(orderDetailCacheKey(order._id));
+    if (exhausted) {
+      emitOrderUpdated('no_driver_found', exhausted, order.customer);
+    }
     return {
-      order: exhausted ?? order,
+      order: exhausted ?? (await Order.findById(order._id).populate(ORDER_POPULATE)),
       offers: [],
       createdCount: 0,
     };
@@ -563,6 +589,59 @@ export async function releaseDriverOrderLock({ driverId, orderId }) {
  * Expires every pending offer whose deadline has passed, then sends the next
  * nearest-driver wave for any still-pending order with no remaining offers.
  */
+export async function retryOrderDispatch({ actor, orderId, now = new Date() }) {
+  const order = await Order.findById(orderId).populate(ORDER_POPULATE);
+  if (!order) throw ApiError.notFound('ORDER_NOT_FOUND', 'Order not found');
+
+  const isAdmin = actor?.role === ROLES.ADMIN;
+  const isOwner = actor?.role === ROLES.CUSTOMER && idOf(order.customer) === idOf(actor._id ?? actor.id);
+  if (!isAdmin && !isOwner) {
+    throw ApiError.forbidden('ORDER_ACCESS_DENIED', 'You can only retry dispatch for your own order');
+  }
+
+  if (order.status !== ORDER_STATUS.NO_DRIVER_FOUND) {
+    throw ApiError.conflict(
+      'ORDER_NOT_RETRYABLE',
+      'Only orders with no driver found can be retried',
+      { status: order.status },
+    );
+  }
+
+  // Reset offered-driver list so a fresh search can consider drivers again.
+  await DriverOffer.deleteMany({ order: order._id });
+
+  const updated = await Order.findOneAndUpdate(
+    { _id: order._id, status: ORDER_STATUS.NO_DRIVER_FOUND, driver: null },
+    {
+      $set: {
+        status: ORDER_STATUS.PENDING,
+        'dispatch.status': DISPATCH_STATUS.SEARCHING,
+        'dispatch.nextAttemptAt': null,
+        'dispatch.exhaustedAt': null,
+        'dispatch.wave': 0,
+      },
+      $push: {
+        statusHistory: {
+          status: ORDER_STATUS.PENDING,
+          changedBy: actor._id ?? actor.id,
+          changedAt: now,
+          note: 'Customer requested dispatch retry',
+        },
+      },
+    },
+    { returnDocument: 'after', runValidators: true },
+  ).populate(ORDER_POPULATE);
+
+  if (!updated) {
+    throw ApiError.conflict('ORDER_NOT_RETRYABLE', 'The order changed before retry could be applied');
+  }
+
+  await deleteKey(orderDetailCacheKey(order._id));
+  emitOrderUpdated('dispatch_retried', updated, actor._id ?? actor.id);
+
+  return dispatchOrder({ orderId: order._id, now });
+}
+
 export async function sweepExpiredOffers({ now = new Date(), limit = 200 } = {}) {
   const dueOffers = await DriverOffer.find({
     status: OFFER_STATUS.PENDING,

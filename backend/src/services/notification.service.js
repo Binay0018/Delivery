@@ -29,6 +29,11 @@ function statusCopy(status, orderNumber) {
         title: 'Order delivered',
         message: `Order ${orderNumber} has been delivered.`,
       };
+    case ORDER_STATUS.NO_DRIVER_FOUND:
+      return {
+        title: 'No driver found',
+        message: `We could not find a nearby driver for order ${orderNumber}. You can retry.`,
+      };
     default:
       return {
         title: 'Order updated',
@@ -98,6 +103,9 @@ function buildNotificationDocs({ action, order, actorId }) {
       'Delivery cancelled',
       `Order ${orderNumber} has been cancelled.`,
     );
+  } else if (action === 'no_driver_found') {
+    const copy = statusCopy(payload.status, orderNumber);
+    add(customerId, NOTIFICATION_TYPES.ORDER_STATUS_CHANGED, copy.title, copy.message);
   }
 
   return [...recipients.values()];

@@ -6,6 +6,7 @@ import {
   createOrder,
   getOrder,
   listOrders,
+  retryDispatch,
   updateOrderStatus,
 } from '../controllers/order.controller.js';
 import {
@@ -72,6 +73,14 @@ router.patch(
   authorize(ROLES.CUSTOMER, ROLES.ADMIN),
   validate({ params: orderIdParamsSchema, body: cancelOrderSchema }),
   cancelOrder,
+);
+
+// Customer/Admin retries dispatch after no_driver_found.
+router.post(
+  '/:orderId/retry-dispatch',
+  authorize(ROLES.CUSTOMER, ROLES.ADMIN),
+  validate({ params: orderIdParamsSchema }),
+  retryDispatch,
 );
 
 // Live GPS tracking. The assigned driver posts readings; anyone allowed to

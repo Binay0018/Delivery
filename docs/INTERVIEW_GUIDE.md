@@ -3826,3 +3826,13 @@ sequenceDiagram
 
     Note over D,DB: If no accept before expiry, sweeper marks offers expired and dispatches next wave.
 ```
+
+## 8. Phase 2.5 corrections (spec fix-up)
+
+- **Security (fixed):** removed admin auto-creation of approved driver profiles. Manual admin assignment now requires an existing **approved** driver profile with matching `vehicleType` and no active order. Older tests were updated to seed approved profiles via a test helper.
+- **Dispatch flow (fixed):** offers are sent **one driver at a time** (default `DISPATCH_OFFER_LIMIT=1`) with expanding radius search steps (3 → 5 → 8 km) using Mongo `2dsphere` / `$nearSphere`; haversine remains for distance calculation/fallback utility. On reject/expiry the next nearest driver is offered; drivers are never re-offered the same order (`unique (order,driver)` + previous-offer exclusion). If no drivers remain, order becomes `no_driver_found`, customer is notified, and customer/admin can retry dispatch (`POST /api/v1/orders/:orderId/retry-dispatch`) which resets offers and searches again.
+- **Multi-instance safety:** offer expiry uses atomic conditional update (`findOneAndUpdate` where `status='pending'` and `expiresAt <= now`) so only one sweeper wins per offer. Added concurrent-sweep test.
+- **Realtime:** socket emits spec-named `order:offer` (pickup/drop/distance/fare/expiresAt) and `order:offer:expired` to driver/admin rooms, plus backward-compatible `offer:updated`.
+- **UI:** driver dashboard shows a full-screen incoming offer card with countdown, Accept/Reject, and guarded sound/vibration; customer order page shows “Finding your driver…”, `no_driver_found` retry/cancel actions, and assigned-driver card. REST polling remains as reconnect fallback.
+- **Tests added/updated:** sequential one-at-a-time offers with no re-offer, decline -> next driver, no drivers -> `no_driver_found` + retry, concurrent sweeps, concurrent accepts; existing tests updated for no_driver_found status-history semantics.
+- **Branding cleanup:** test DB default renamed from `livetrack_test` to `yourapp_test` (technical compose/DB/network/`LT` identifiers left stable per earlier phase decision).

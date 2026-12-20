@@ -1,5 +1,6 @@
 export const ORDER_STATUS = Object.freeze({
   PENDING: 'pending',
+  NO_DRIVER_FOUND: 'no_driver_found',
   ASSIGNED: 'assigned',
   PICKED_UP: 'picked_up',
   IN_TRANSIT: 'in_transit',
@@ -9,6 +10,7 @@ export const ORDER_STATUS = Object.freeze({
 
 const STATUS_LABELS = Object.freeze({
   [ORDER_STATUS.PENDING]: 'Pending',
+  [ORDER_STATUS.NO_DRIVER_FOUND]: 'No driver found',
   [ORDER_STATUS.ASSIGNED]: 'Assigned',
   [ORDER_STATUS.PICKED_UP]: 'Picked up',
   [ORDER_STATUS.IN_TRANSIT]: 'In transit',
@@ -33,7 +35,7 @@ export function trackingActive(status) {
 }
 
 export function customerCanCancel(status) {
-  return status === ORDER_STATUS.PENDING || status === ORDER_STATUS.ASSIGNED;
+  return status === ORDER_STATUS.PENDING || status === ORDER_STATUS.NO_DRIVER_FOUND || status === ORDER_STATUS.ASSIGNED;
 }
 
 export function driverNextAction(status) {

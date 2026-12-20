@@ -6,7 +6,7 @@ process.env.APP_NAME = 'YOURAPP';
 
 // Tests drop and recreate data, so they only ever use an explicit *_test database.
 process.env.MONGO_URI =
-  process.env.TEST_MONGO_URI || 'mongodb://127.0.0.1:27017/livetrack_test';
+  process.env.TEST_MONGO_URI || 'mongodb://127.0.0.1:27017/yourapp_test';
 
 process.env.JWT_ACCESS_SECRET =
   'test-only-access-secret-that-is-at-least-32-characters-long';
@@ -45,8 +45,8 @@ process.env.LOCATION_RATE_LIMIT_WINDOW_SECONDS = '60';
 process.env.LOCATION_RATE_LIMIT_MAX = '100000';
 process.env.QUOTE_TTL_SECONDS = '900';
 process.env.DISPATCH_RADIUS_KM = '15';
-process.env.DISPATCH_OFFER_LIMIT = '3';
-process.env.DISPATCH_OFFER_TIMEOUT_SECONDS = '15';
+process.env.DISPATCH_OFFER_LIMIT = '1';
+process.env.DISPATCH_OFFER_TIMEOUT_SECONDS = '20';
 process.env.DISPATCH_SWEEP_INTERVAL_SECONDS = '60';
 process.env.DISPATCH_PRESENCE_TTL_SECONDS = '90';
 process.env.UPLOAD_DIR = 'uploads-test';

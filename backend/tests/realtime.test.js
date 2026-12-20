@@ -14,6 +14,7 @@ import { User } from '../src/models/user.model.js';
 import { closeSocketServer, initSocketServer } from '../src/realtime/socket.js';
 import { clearTestDb, connectTestDb, disconnectTestDb } from './helpers/db.js';
 import { DEFAULT_PASSWORD, api } from './helpers/http.js';
+import { ensureApprovedDriverProfile } from './helpers/driver.js';
 
 jest.setTimeout(20000);
 
@@ -73,6 +74,7 @@ async function createOrder(customerToken) {
 }
 
 async function assignDriver(adminToken, orderId, driverId) {
+  await ensureApprovedDriverProfile(driverId);
   const res = await api()
     .patch(`/api/v1/orders/${orderId}/assign`)
     .set(authHeaders(adminToken))
@@ -311,7 +313,9 @@ describe('Socket.IO order room subscriptions', () => {
     const adminSocket = await connectClient(tokens.admin);
 
     const owner = await emitAck(customerSocket, 'order:subscribe', { orderId: order.id });
-    expect(owner).toEqual({ ok: true, data: { orderId: order.id, status: ORDER_STATUS.PENDING } });
+    expect(owner.ok).toBe(true);
+    expect(owner.data.orderId).toBe(order.id);
+    expect([ORDER_STATUS.PENDING, ORDER_STATUS.NO_DRIVER_FOUND]).toContain(owner.data.status);
 
     const otherCustomer = await emitAck(otherCustomerSocket, 'order:subscribe', {
       orderId: order.id,
@@ -458,11 +462,10 @@ describe('Socket.IO order room subscriptions', () => {
     customerSocket.off('order:updated', collector);
 
     expect(statusEvent.order.status).toBe(ORDER_STATUS.PICKED_UP);
-    expect(statusEvent.order.statusHistory.map((entry) => entry.status)).toEqual([
-      ORDER_STATUS.PENDING,
-      ORDER_STATUS.ASSIGNED,
-      ORDER_STATUS.PICKED_UP,
-    ]);
+    const statuses = statusEvent.order.statusHistory.map((entry) => entry.status);
+    expect(statuses[0]).toBe(ORDER_STATUS.PENDING);
+    expect(statuses).toContain(ORDER_STATUS.ASSIGNED);
+    expect(statuses[statuses.length - 1]).toBe(ORDER_STATUS.PICKED_UP);
     expect(
       received.filter(
         (event) => event.action === 'status_updated' && event.order.id === order.id,

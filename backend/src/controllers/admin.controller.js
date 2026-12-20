@@ -3,7 +3,9 @@ import {
   listUsers as listUsersService,
   updateUserRole as updateUserRoleService,
 } from '../services/admin.service.js';
-import { dispatchOrder } from '../services/dispatch.service.js';
+import { dispatchOrder, retryOrderDispatch } from '../services/dispatch.service.js';
+import { ORDER_STATUS } from '../constants/orderStatus.js';
+import { Order } from '../models/order.model.js';
 import {
   downloadDriverDocument as downloadDriverDocumentService,
   listDriversForAdmin as listDriversForAdminService,
@@ -70,9 +72,14 @@ export async function downloadDriverDocument(req, res) {
 }
 
 export async function triggerOrderDispatch(req, res) {
-  const result = await dispatchOrder({
-    orderId: req.validated.params.orderId,
-  });
+  const order = await Order.findById(req.validated.params.orderId).select('status');
+  if (!order) {
+    return res.status(404).json({ success: false, error: { code: 'ORDER_NOT_FOUND', message: 'Order not found' } });
+  }
+
+  const result = order.status === ORDER_STATUS.NO_DRIVER_FOUND
+    ? await retryOrderDispatch({ actor: req.user, orderId: req.validated.params.orderId })
+    : await dispatchOrder({ orderId: req.validated.params.orderId });
 
   return res.status(200).json({
     success: true,

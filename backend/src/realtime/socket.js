@@ -189,8 +189,29 @@ function forwardDomainEvents(io) {
       const rooms = new Set([ADMINS_ROOM]);
       if (driverId) rooms.add(userRoom(driverId));
 
+      const payload = {
+        action,
+        offer: plain,
+        order: plain?.order,
+        pickup: plain?.order?.pickup,
+        drop: plain?.order?.dropoff,
+        distance: plain?.distanceMeters,
+        fare: plain?.order?.pricing?.total ?? null,
+        expiresAt: plain?.expiresAt ?? null,
+      };
+
+      // Spec-named events
+      if (action === 'created') {
+        io.to([...rooms]).emit('order:offer', payload);
+      }
+      if (action === 'expired') {
+        io.to([...rooms]).emit('order:offer:expired', payload);
+      }
+
+      // Backward-compatible events
       const eventName = action === 'created' ? 'dispatch:offer' : 'dispatch:offer:updated';
       io.to([...rooms]).emit(eventName, { action, offer: plain });
+      io.to([...rooms]).emit('offer:updated', payload);
     } catch (error) {
       console.error('[socket] Failed to broadcast offer update:', error);
     }

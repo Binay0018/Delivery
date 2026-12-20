@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, describeApiError } from '@shared/api.js';
 import { useAuth } from '@shared/auth.jsx';
 import OrderCard from '@shared/components/OrderCard.jsx';
@@ -14,12 +14,39 @@ const FILTERS = [
   ORDER_STATUS.CANCELLED,
 ];
 
-function formatOfferCountdown(expiresAt) {
-  if (!expiresAt) return '';
-  const remainingMs = new Date(expiresAt).getTime() - Date.now();
-  if (remainingMs <= 0) return 'expired';
-  const seconds = Math.ceil(remainingMs / 1000);
-  return `${seconds}s left`;
+function secondsLeft(expiresAt, nowMs) {
+  if (!expiresAt) return 0;
+  return Math.max(0, Math.ceil((new Date(expiresAt).getTime() - nowMs) / 1000));
+}
+
+function playOfferSound() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 880;
+    gain.gain.value = 0.04;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.18);
+    osc.onended = () => ctx.close().catch(() => {});
+  } catch {
+    // unsupported
+  }
+}
+
+function vibrateOffer() {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate([200, 100, 200]);
+    }
+  } catch {
+    // unsupported
+  }
 }
 
 export default function OrdersPage() {
@@ -36,6 +63,12 @@ export default function OrdersPage() {
     vehicleNumber: '',
     licenseNumber: '',
   });
+  const [nowMs, setNowMs] = useState(Date.now());
+
+  useEffect(() => {
+    const t = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
 
   const loadProfile = useCallback(async () => {
     try {
@@ -66,10 +99,11 @@ export default function OrdersPage() {
   }, [loadProfile, loadOffers]);
 
   useEffect(() => {
+    // REST polling fallback (e.g. after reconnect / missed socket event)
     const timer = window.setInterval(() => {
       loadOffers();
       loadProfile();
-    }, 10000);
+    }, 15000);
     return () => window.clearInterval(timer);
   }, [loadOffers, loadProfile]);
 
@@ -80,13 +114,25 @@ export default function OrdersPage() {
       loadProfile();
       reload();
     };
+    const onOffer = () => {
+      playOfferSound();
+      vibrateOffer();
+      loadOffers();
+      reload();
+    };
     socket.on('offer:updated', onChanged);
+    socket.on('order:offer', onOffer);
+    socket.on('order:offer:expired', onChanged);
     socket.on('driver:updated', onChanged);
     socket.on('order:updated', onChanged);
+    socket.on('connect', onChanged); // reconnect fallback
     return () => {
       socket.off('offer:updated', onChanged);
+      socket.off('order:offer', onOffer);
+      socket.off('order:offer:expired', onChanged);
       socket.off('driver:updated', onChanged);
       socket.off('order:updated', onChanged);
+      socket.off('connect', onChanged);
     };
   }, [socket, loadOffers, loadProfile, reload]);
 
@@ -191,9 +237,40 @@ export default function OrdersPage() {
   const visibleOrders = filter === 'all' ? orders : orders.filter((order) => order.status === filter);
   const activeCount = orders.filter((order) => trackingActive(order.status)).length;
   const approved = profile?.approvalStatus === 'approved';
+  const activeOffer = useMemo(() => {
+    const pending = offers
+      .filter((o) => o.status === 'pending' && secondsLeft(o.expiresAt, nowMs) > 0)
+      .sort((a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime());
+    return pending[0] || null;
+  }, [offers, nowMs]);
 
   return (
     <div className="stack-lg">
+      {activeOffer && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(17,24,39,0.72)', zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div className="card" style={{ maxWidth: 640, width: '100%' }} role="dialog" aria-label="New delivery offer">
+            <p className="eyebrow">New delivery offer</p>
+            <h2 style={{ marginTop: 0 }}>{activeOffer.order?.orderNumber || 'Delivery offer'}</h2>
+            <p className="muted">Respond before it expires. If you ignore it, it will go to the next driver.</p>
+            <div className="stack" style={{ marginTop: 12 }}>
+              <p><strong>Pickup:</strong> {formatAddress(activeOffer.order?.pickup)}</p>
+              <p><strong>Drop:</strong> {formatAddress(activeOffer.order?.dropoff)}</p>
+              <p><strong>Distance to pickup:</strong> {formatDistance(activeOffer.distanceMeters)}</p>
+              <p><strong>Fare:</strong> {activeOffer.order?.pricing?.total != null ? `₹${activeOffer.order.pricing.total}` : '—'}</p>
+              <p><strong>Expires in:</strong> {secondsLeft(activeOffer.expiresAt, nowMs)}s</p>
+            </div>
+            <div className="row-actions" style={{ marginTop: 16 }}>
+              <button type="button" className="btn btn-primary" onClick={() => acceptOffer(activeOffer.id)} disabled={busy === `accept:${activeOffer.id}` || busy === `decline:${activeOffer.id}`}>
+                {busy === `accept:${activeOffer.id}` ? 'Accepting...' : 'Accept'}
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => declineOffer(activeOffer.id)} disabled={busy === `accept:${activeOffer.id}` || busy === `decline:${activeOffer.id}`}>
+                {busy === `decline:${activeOffer.id}` ? 'Declining...' : 'Reject'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="page-head">
         <div>
           <p className="eyebrow">Driver dashboard</p>
@@ -324,7 +401,7 @@ export default function OrdersPage() {
                   <div className="section-head">
                     <div>
                       <strong>{order.orderNumber || 'Delivery offer'}</strong>
-                      <p className="muted small">{formatOfferCountdown(offer.expiresAt)}</p>
+                      <p className="muted small">{secondsLeft(offer.expiresAt, nowMs)}s left</p>
                     </div>
                     <span className="badge status-pending">{order.serviceType || 'delivery'}</span>
                   </div>
@@ -332,14 +409,14 @@ export default function OrdersPage() {
                   <p className="small"><strong>Dropoff:</strong> {formatAddress(order.dropoff)}</p>
                   <p className="muted small">
                     Distance to pickup: {formatDistance(offer.distanceMeters)}
-                    {order.pricing?.total != null ? ` · Fare ${order.pricing.currency || 'INR'} ${order.pricing.total}` : ''}
+                    {order.pricing?.total != null ? ` · Fare ₹${order.pricing.total}` : ''}
                   </p>
                   <div className="row-actions">
                     <button
                       type="button"
                       className="btn btn-primary"
                       onClick={() => acceptOffer(offer.id)}
-                      disabled={busy === `accept:${offer.id}` || busy === `decline:${offer.id}`}
+                      disabled={busy === `accept:${offer.id}` || busy === `decline:${offer.id}` || secondsLeft(offer.expiresAt, nowMs) <= 0}
                     >
                       {busy === `accept:${offer.id}` ? 'Accepting...' : 'Accept'}
                     </button>
@@ -347,9 +424,9 @@ export default function OrdersPage() {
                       type="button"
                       className="btn btn-ghost"
                       onClick={() => declineOffer(offer.id)}
-                      disabled={busy === `accept:${offer.id}` || busy === `decline:${offer.id}`}
+                      disabled={busy === `accept:${offer.id}` || busy === `decline:${offer.id}` || secondsLeft(offer.expiresAt, nowMs) <= 0}
                     >
-                      {busy === `decline:${offer.id}` ? 'Declining...' : 'Decline'}
+                      {busy === `decline:${offer.id}` ? 'Declining...' : 'Reject'}
                     </button>
                   </div>
                 </div>

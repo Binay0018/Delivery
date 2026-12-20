@@ -7,6 +7,7 @@ import { Order } from '../src/models/order.model.js';
 import { User } from '../src/models/user.model.js';
 import { clearTestDb, connectTestDb, disconnectTestDb } from './helpers/db.js';
 import { DEFAULT_PASSWORD, api } from './helpers/http.js';
+import { ensureApprovedDriverProfile } from './helpers/driver.js';
 
 jest.setTimeout(20000);
 
@@ -50,6 +51,7 @@ async function createOrder(customerToken) {
 }
 
 async function assignOrder(adminToken, orderId, driverId) {
+  await ensureApprovedDriverProfile(driverId);
   const res = await api()
     .patch(`/api/v1/orders/${orderId}/assign`)
     .set(bearer(adminToken))

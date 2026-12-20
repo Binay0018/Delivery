@@ -26,6 +26,7 @@ export default function OrderDetailPage() {
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [cancelling, setCancelling] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -121,6 +122,19 @@ export default function OrderDetailPage() {
     }
   }
 
+  async function handleRetryDispatch() {
+    setRetrying(true);
+    setActionError('');
+    try {
+      const res = await api.post(`/api/v1/orders/${orderId}/retry-dispatch`);
+      setOrder(res.data.order);
+    } catch (retryError) {
+      setActionError(describeApiError(retryError));
+    } finally {
+      setRetrying(false);
+    }
+  }
+
   if (loading) return <LoadingScreen label="Loading order..." />;
 
   if (error) {
@@ -171,6 +185,52 @@ export default function OrderDetailPage() {
         <p className="form-error" role="alert">
           {actionError}
         </p>
+      )}
+
+      {order.status === 'pending' && (
+        <section className="card">
+          <p className="eyebrow">Dispatch</p>
+          <h2>Finding your driver...</h2>
+          <p className="muted">We’re looking for the nearest available driver. This page updates live.</p>
+          <div className="row-actions" style={{ marginTop: 12 }}>
+            {customerCanCancel(order.status) && (
+              <button type="button" className="btn btn-danger" onClick={handleCancel} disabled={cancelling}>
+                {cancelling ? 'Cancelling...' : 'Cancel'}
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {order.status === 'no_driver_found' && (
+        <section className="card">
+          <p className="eyebrow">Dispatch</p>
+          <h2>No driver found</h2>
+          <p className="muted">No nearby driver accepted right now. You can retry dispatch or cancel the order.</p>
+          <div className="row-actions" style={{ marginTop: 12 }}>
+            <button type="button" className="btn btn-primary" onClick={handleRetryDispatch} disabled={retrying}>
+              {retrying ? 'Retrying...' : 'Retry'}
+            </button>
+            <button type="button" className="btn btn-danger" onClick={handleCancel} disabled={cancelling}>
+              {cancelling ? 'Cancelling...' : 'Cancel'}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {order.driver && order.status !== 'delivered' && order.status !== 'cancelled' && (
+        <section className="card">
+          <p className="eyebrow">Driver assigned</p>
+          <h2>{order.driver.name || 'Your driver'}</h2>
+          <p className="muted">
+            {order.driver.vehicleType ? `Vehicle: ${order.driver.vehicleType}` : 'Driver is assigned to your order.'}
+            {order.driver.vehicleNumber ? ` · ${order.driver.vehicleNumber}` : ''}
+            {order.driver.rating ? ` · Rating: ${order.driver.rating}` : ''}
+          </p>
+          {driverLocation && (
+            <p className="muted small">Live location updated {formatDateTime(driverLocation.recordedAt)}.</p>
+          )}
+        </section>
       )}
 
       <div className="detail-grid">
