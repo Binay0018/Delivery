@@ -11,6 +11,7 @@ import {
 } from '../controllers/admin.controller.js';
 import { listDriverLocations } from '../controllers/location.controller.js';
 import { adminListOrders, adminGetOrder, adminListDrivers, adminGetDriver, adminApproveDriver, adminListPayments, adminListPayouts, adminListVehicleTypes, adminUpdateVehicleType, adminListAuditLogs, adminAnalyticsSummary, adminLive, adminOutbox } from '../controllers/adminApi.controller.js';
+import { adminOrdersQuerySchema, adminDriversQuerySchema, adminPaymentsQuerySchema, adminPayoutsQuerySchema, adminAuditQuerySchema, adminOutboxQuerySchema, adminAnalyticsQuerySchema, adminLiveQuerySchema, adminVehicleTypesQuerySchema } from '../validators/adminApi.validator.js';
 import { overrideOrderOtp, markPayoutPaid, refundPaymentById, listIssues, resolveIssue } from '../controllers/phase3.controller.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
@@ -44,7 +45,7 @@ router.patch(
 );
 
 // Driver onboarding approval queue and private document review.
-router.get('/drivers', adminListDrivers);
+router.get('/drivers', validate({ query: adminDriversQuerySchema }), adminListDrivers);
 
 router.patch(
   '/drivers/:driverId/approval',
@@ -83,15 +84,12 @@ router.post(
   },
 );
 
-<<<<<<< HEAD
 router.post(
   '/payouts/:payoutId/mark-paid',
   validate({ params: z.object({ payoutId: z.string().regex(/^[0-9a-fA-F]{24}$/) }).strict() }),
   markPayoutPaid,
 );
 
-=======
->>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
 // Live map of the latest shared location per driver.
 router.get(
   '/driver-locations',
@@ -109,16 +107,16 @@ router.post(
 router.get('/issues', listIssues);
 router.patch('/issues/:issueId', validate({ params: z.object({ issueId: z.string().regex(/^[0-9a-fA-F]{24}$/) }).strict() }), resolveIssue);
 
-router.get('/orders', adminListOrders);
+router.get('/orders', validate({ query: adminOrdersQuerySchema }), adminListOrders);
 router.get('/orders/:orderId', validate({ params: orderIdParamsSchema }), adminGetOrder);
 router.get('/drivers/:driverId', validate({ params: driverIdParamsSchema }), adminGetDriver);
-router.get('/payments', adminListPayments);
-router.get('/payouts', adminListPayouts);
-router.get('/vehicle-types', adminListVehicleTypes);
+router.get('/payments', validate({ query: adminPaymentsQuerySchema }), adminListPayments);
+router.get('/payouts', validate({ query: adminPayoutsQuerySchema }), adminListPayouts);
+router.get('/vehicle-types', validate({ query: adminVehicleTypesQuerySchema }), adminListVehicleTypes);
 router.patch('/vehicle-types/:key', adminUpdateVehicleType);
-router.get('/audit-logs', adminListAuditLogs);
-router.get('/analytics/summary', adminAnalyticsSummary);
-router.get('/live', adminLive);
-router.get('/outbox', adminOutbox);
+router.get('/audit-logs', validate({ query: adminAuditQuerySchema }), adminListAuditLogs);
+router.get('/analytics/summary', validate({ query: adminAnalyticsQuerySchema }), adminAnalyticsSummary);
+router.get('/live', validate({ query: adminLiveQuerySchema }), adminLive);
+router.get('/outbox', validate({ query: adminOutboxQuerySchema }), adminOutbox);
 
 export default router;

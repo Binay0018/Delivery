@@ -38,7 +38,6 @@ export function idempotent(routeName) {
     }
 
     const originalJson = res.json.bind(res);
-<<<<<<< HEAD
     let persisted = false;
     res.json = async (body) => {
       res.locals._idempotencyBody = body;
@@ -56,18 +55,11 @@ export function idempotent(routeName) {
           console.error('[idempotency] failed to persist response', e);
         }
       }
-=======
-    res.json = (body) => {
-      res.locals._idempotencyBody = body;
->>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
       return originalJson(body);
     };
 
     res.on('finish', async () => {
-<<<<<<< HEAD
       if (persisted) return;
-=======
->>>>>>> 1bf60e8f963deb6dc21d818ab6c37f014c799147
       try {
         if (res.statusCode >= 500) {
           await IdempotencyKey.deleteOne(filter);

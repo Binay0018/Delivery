@@ -9,6 +9,7 @@ import { Payment } from '../src/models/payment.model.js';
 import { DriverOffer } from '../src/models/driverOffer.model.js';
 import { Issue } from '../src/models/issue.model.js';
 import { AdminAuditLog } from '../src/models/adminAuditLog.model.js';
+import { LedgerEntry } from '../src/models/ledgerEntry.model.js';
 import { clearTestDb, connectTestDb, disconnectTestDb } from './helpers/db.js';
 import { DEFAULT_PASSWORD, api } from './helpers/http.js';
 
@@ -169,4 +170,92 @@ test('vehicle type override survives pricing module re-init (restart simulation)
   const est = await api().post('/api/v1/pricing/quote').set(bearer(custTok)).send({ serviceType:'two_wheeler', pickup:{address:'Addr A, BLR',lat:12.9716,lng:77.5946}, dropoff:{address:'Addr B, BLR',lat:12.9756,lng:77.6036}, weightKg:1 });
   expect(est.status).toBe(201);
   expect(est.body.data.quote.pricing.baseFare).toBe(77);
+});
+
+
+test('analytics net revenue equals paid minus refunded', async () => {
+  const admin = await createUser({ name:'Admin', email:'rev@ex.com', role: ROLES.ADMIN });
+  const customer = await createUser({ name:'Cust', email:'revc@ex.com', role: ROLES.CUSTOMER });
+  const adminTok = await loginAs(admin.email);
+  const day = new Date('2026-12-10T10:00:00.000Z');
+  const mkOrder = async (n) => new Order({
+    orderNumber: n, customer: customer._id, status:'delivered',
+    pickup:{address:'Addr A, BLR',lat:12.9716,lng:77.5946}, dropoff:{address:'Addr B, BLR',lat:12.9756,lng:77.6036},
+    recipient:{name:'Ravi',phone:'+919999999999'}, serviceType:'two_wheeler',
+    pricing:{currency:'INR',total:100,totalPaise:10000,distanceKm:2,baseFare:30,platformFee:5,gstAmount:2.5},
+    payment:{method:'online',status:'paid',amountPaise:10000,currency:'INR'},
+    statusHistory:[{status:'pending',changedBy:customer._id,note:'x'}], createdAt:day, updatedAt:day,
+  }).save({ validateBeforeSave:false });
+  const o1 = await mkOrder('LT-REV-1'); // fully paid
+  const o2 = await mkOrder('LT-REV-2'); // partially refunded
+  const o3 = await mkOrder('LT-REV-3'); // fully refunded
+  await Payment.create({ order:o1._id, customer:customer._id, method:'online', provider:'mock', providerOrderId:'rev1', amountPaise:10000, refundedPaise:0, currency:'INR', status:'paid', createdAt:day, updatedAt:day });
+  await Payment.create({ order:o2._id, customer:customer._id, method:'online', provider:'mock', providerOrderId:'rev2', amountPaise:10000, refundedPaise:3000, currency:'INR', status:'partially_refunded', createdAt:day, updatedAt:day });
+  await Payment.create({ order:o3._id, customer:customer._id, method:'online', provider:'mock', providerOrderId:'rev3', amountPaise:10000, refundedPaise:10000, currency:'INR', status:'refunded', createdAt:day, updatedAt:day });
+
+  const res = await api().get('/api/v1/admin/analytics/summary?from=2026-12-10T00:00:00.000Z&to=2026-12-10T23:59:59.999Z').set(bearer(adminTok));
+  expect(res.status).toBe(200);
+  const dayRow = res.body.data.revenuePerDay.find((r) => r.date === '2026-12-10');
+  expect(dayRow).toBeTruthy();
+  // net = 10000 + (10000-3000) + (10000-10000) = 17000 paise
+  expect(dayRow.amountPaise).toBe(17000);
+  expect(dayRow.amountRupees).toBe(170);
+  const totalNet = res.body.data.revenuePerDay.reduce((s,r)=>s+r.amountPaise,0);
+  expect(totalNet).toBe(17000);
+});
+
+
+test('payouts/outbox/audit-logs role denial, pagination, filters', async () => {
+  const admin = await createUser({ name:'Admin', email:'adm2@ex.com', role: ROLES.ADMIN });
+  const customer = await createUser({ name:'Cust', email:'custx@ex.com', role: ROLES.CUSTOMER });
+  const driver = await createUser({ name:'Drv', email:'drvx@ex.com', role: ROLES.DRIVER });
+  const adminTok = await loginAs(admin.email);
+  const custTok = await loginAs(customer.email);
+  const driverTok = await loginAs(driver.email);
+
+  // role denial
+  for (const url of ['/api/v1/admin/payouts','/api/v1/admin/outbox','/api/v1/admin/audit-logs']) {
+    expect((await api().get(url)).status).toBe(401);
+    expect((await api().get(url).set(bearer(custTok))).status).toBe(403);
+    expect((await api().get(url).set(bearer(driverTok))).status).toBe(403);
+  }
+
+  // seed payout ledger entries
+  await LedgerEntry.create({ driver: driver._id, type:'payout', amountPaise:5000, currency:'INR', note:'payout', meta:{ status:'pending' } });
+  await LedgerEntry.create({ driver: driver._id, type:'payout', amountPaise:3000, currency:'INR', note:'payout', meta:{ status:'paid' } });
+  const payouts = await api().get('/api/v1/admin/payouts?page=1&limit=1&status=pending').set(bearer(adminTok));
+  expect(payouts.status).toBe(200);
+  expect(payouts.body.data.payouts.length).toBe(1);
+  expect(payouts.body.data.payouts[0].meta.status).toBe('pending');
+  expect(payouts.body.meta.total).toBe(1);
+
+  // outbox
+  await mongoose.connection.collection('messageoutboxes').insertOne({ channel:'sms', to:'+919999999999', body:'hi', status:'sent', createdAt:new Date(), updatedAt:new Date() });
+  await mongoose.connection.collection('messageoutboxes').insertOne({ channel:'email', to:'a@b.com', body:'hi', status:'sent', createdAt:new Date(), updatedAt:new Date() });
+  const outbox = await api().get('/api/v1/admin/outbox?page=1&limit=1&type=sms').set(bearer(adminTok));
+  expect(outbox.status).toBe(200);
+  expect(outbox.body.data.messages.length).toBe(1);
+  expect(outbox.body.data.messages[0].channel).toBe('sms');
+  expect(outbox.body.meta.total).toBe(1);
+
+  // audit logs
+  await AdminAuditLog.create({ admin: admin._id, action:'test.action', entityType:'x', entityId:'1', before:{}, after:{}, reason:null });
+  const logs = await api().get('/api/v1/admin/audit-logs?page=1&limit=10').set(bearer(adminTok));
+  expect(logs.status).toBe(200);
+  expect(logs.body.data.logs.length).toBe(1);
+  expect(logs.body.meta.total).toBe(1);
+});
+
+test('invalid query params are rejected (strict Zod) on admin endpoints', async () => {
+  const admin = await createUser({ name:'Admin', email:'adm3@ex.com', role: ROLES.ADMIN });
+  const adminTok = await loginAs(admin.email);
+
+  const badOrders = await api().get('/api/v1/admin/orders?status=bogus').set(bearer(adminTok));
+  expect(badOrders.status).toBe(400);
+
+  const badPayouts = await api().get('/api/v1/admin/payouts?unknown=1').set(bearer(adminTok));
+  expect(badPayouts.status).toBe(400);
+
+  const badAnalytics = await api().get('/api/v1/admin/analytics/summary?from=not-a-date').set(bearer(adminTok));
+  expect(badAnalytics.status).toBe(400);
 });

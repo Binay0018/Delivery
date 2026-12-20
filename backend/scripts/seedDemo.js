@@ -11,6 +11,7 @@ import { Payment } from '../src/models/payment.model.js';
 import { Rating } from '../src/models/rating.model.js';
 import { Issue } from '../src/models/issue.model.js';
 import { LedgerEntry } from '../src/models/ledgerEntry.model.js';
+import { DriverOffer } from '../src/models/driverOffer.model.js';
 
 const hash = await bcrypt.hash('Password123', 10);
 await connectDb(env.MONGO_URI);
@@ -39,33 +40,77 @@ for (const d of driverDefs) {
 // seed a few past delivered orders for charts
 const existing = await Order.countDocuments({ customer: customer._id, orderNumber: { $regex: '^LT-SEED' } });
 if (existing === 0) {
-  for (let i=0;i<5;i++) {
+  const now = Date.now();
+  for (let i=0;i<10;i++) {
     const d = drivers[i % drivers.length];
-    const createdAt = new Date(Date.now() - i*24*60*60*1000);
+    const createdAt = new Date(now - (i + 1) * 24 * 60 * 60 * 1000 + (i * 37) * 60 * 1000); // spread across last 14 days
+    const assignedAt = new Date(createdAt.getTime() + 5 * 60000);
+    const pickedUpAt = new Date(createdAt.getTime() + 20 * 60000);
+    const deliveredAt = new Date(createdAt.getTime() + (35 + (i % 5) * 7) * 60000);
+    const amount = 120 + i * 15;
     const order = await new Order({
-      orderNumber: `LT-SEED-${i+1}`,
+      orderNumber: `LT-SEED-${String(i+1).padStart(2,'0')}`,
       customer: customer._id,
       driver: d._id,
       status: 'delivered',
-      pickup: { address:'MG Road', lat:12.9716, lng:77.5946 },
-      dropoff: { address:'Church Street', lat:12.9756, lng:77.6036 },
+      pickup: { address:'MG Road, Bengaluru', lat:12.9716, lng:77.5946 },
+      dropoff: { address:'Church Street, Bengaluru', lat:12.9756, lng:77.6036 },
       recipient: { name:'Demo Recipient', phone:'+919999999999' },
       serviceType: d.vehicleType === 'truck' ? 'truck' : d.vehicleType,
-      pricing: { currency:'INR', total: 100 + i*10, totalPaise:(100+i*10)*100, distanceKm:2.5 },
-      payment: { method:'online', status:'paid', amountPaise:(100+i*10)*100, currency:'INR', paidAt: createdAt },
-      statusHistory: [{ status:'pending', changedBy: customer._id, changedAt: createdAt, note:'Seed' }, { status:'delivered', changedBy: d._id, changedAt: createdAt, note:'Seed delivered' }],
-      deliveredAt: createdAt,
-      createdAt,
+      pricing: { currency:'INR', total: amount, totalPaise: amount*100, distanceKm:2.5, baseFare:30, platformFee:5, gstAmount:2.5 },
+      payment: { method:'online', status:'paid', amountPaise:amount*100, currency:'INR', paidAt: createdAt },
+      statusHistory: [
+        { status:'pending', changedBy: customer._id, changedAt: createdAt, note:'Seed' },
+        { status:'assigned', changedBy: admin._id, changedAt: assignedAt, note:'Seed assigned' },
+        { status:'picked_up', changedBy: d._id, changedAt: pickedUpAt, note:'Seed picked up' },
+        { status:'delivered', changedBy: d._id, changedAt: deliveredAt, note:'Seed delivered' },
+      ],
+      assignedAt, pickedUpAt, deliveredAt, createdAt, updatedAt: deliveredAt,
       route: { distanceKm: 2.5, durationMinutes: 12, provider: 'seed' },
       parcel: { weightKg: 1 },
-      updatedAt: createdAt,
     }).save({ validateBeforeSave:false });
-    await Payment.create({ order: order._id, customer: customer._id, method:'online', provider:'mock', providerOrderId:`seed_${order._id}`, amountPaise:(100+i*10)*100, currency:'INR', status:'paid' });
-    await LedgerEntry.create({ driver: d._id, order: order._id, type:'earning', amountPaise:(100+i*10)*80, currency:'INR', note:'Seed earning' });
+    await Payment.create({ order: order._id, customer: customer._id, method:'online', provider:'mock', providerOrderId:`seed_${order._id}`, amountPaise:amount*100, currency:'INR', status:'paid', createdAt, updatedAt: deliveredAt });
+    await LedgerEntry.create({ driver: d._id, order: order._id, type:'earning', amountPaise: Math.round(amount*80), currency:'INR', note:'Seed earning' });
     await Rating.create({ order: order._id, customer: customer._id, driver: d._id, stars: 5, comment: 'Seed rating' }).catch(()=>{});
+
+    // DriverOffer mix for acceptance rate (accepted + rejected/expired)
+    await DriverOffer.create({ order: order._id, driver: d._id, status:'accepted', attempt:1, expiresAt: new Date(assignedAt.getTime()+5*60000), respondedAt: assignedAt, createdAt, updatedAt: assignedAt }).catch(()=>{});
+    if (i % 2 === 0) {
+      const other = drivers[(i + 1) % drivers.length];
+      await DriverOffer.create({ order: order._id, driver: other._id, status: i % 4 === 0 ? 'expired' : 'declined', attempt:1, expiresAt: new Date(createdAt.getTime()+2*60000), respondedAt: new Date(createdAt.getTime()+2*60000), createdAt, updatedAt: createdAt }).catch(()=>{});
+    }
   }
-  await Issue.create({ order: (await Order.findOne({ orderNumber:'LT-SEED-1' }))._id, reporter: customer._id, reporterRole:'customer', type:'sos', message:'Seed open issue', status:'open' }).catch(()=>{});
+  // one cancelled order for cancellation rate
+  const cancelAt = new Date(now - 2 * 24 * 60 * 60 * 1000);
+  await new Order({
+    orderNumber: 'LT-SEED-CANCEL-01', customer: customer._id, status:'cancelled',
+    pickup:{address:'MG Road, Bengaluru',lat:12.9716,lng:77.5946}, dropoff:{address:'Indiranagar, Bengaluru',lat:12.9784,lng:77.6408},
+    recipient:{name:'Demo Recipient',phone:'+919999999999'}, serviceType:'two_wheeler',
+    pricing:{currency:'INR',total:90,totalPaise:9000,distanceKm:3,baseFare:30,platformFee:5,gstAmount:2.5},
+    payment:{method:'cod',status:'pending',amountPaise:9000,currency:'INR'},
+    statusHistory:[{status:'pending',changedBy:customer._id,changedAt:cancelAt,note:'Seed'},{status:'cancelled',changedBy:customer._id,changedAt:cancelAt,note:'Seed cancel'}],
+    createdAt: cancelAt, updatedAt: cancelAt,
+    route:{distanceKm:3,durationMinutes:10,provider:'seed'}, parcel:{weightKg:1},
+  }).save({ validateBeforeSave:false });
+  await Issue.create({ order: (await Order.findOne({ orderNumber:'LT-SEED-01' }))._id, reporter: customer._id, reporterRole:'customer', type:'sos', message:'Seed open issue', status:'open' }).catch(()=>{});
 }
+
+// print dashboard numbers
+try {
+  const { default: mongooseConn } = await import('mongoose');
+  const PaymentModel = (await import('../src/models/payment.model.js')).Payment;
+  const OrderModel = (await import('../src/models/order.model.js')).Order;
+  const OfferModel = (await import('../src/models/driverOffer.model.js')).DriverOffer;
+  const totalOrders = await OrderModel.countDocuments();
+  const delivered = await OrderModel.countDocuments({ status: 'delivered' });
+  const cancelled = await OrderModel.countDocuments({ status: 'cancelled' });
+  const revenue = await PaymentModel.aggregate([{ $match: { status: { $in:['paid','partially_refunded','refunded'] } } }, { $group: { _id:null, gross:{$sum:'$amountPaise'}, refunded:{$sum:{$ifNull:['$refundedPaise',0]}} } }]);
+  const net = ((revenue[0]?.gross||0) - (revenue[0]?.refunded||0)) / 100;
+  const offers = await OfferModel.aggregate([{ $group: { _id:null, total:{$sum:1}, accepted:{$sum:{$cond:[{$eq:['$status','accepted']},1,0]}} } }]);
+  const acceptanceRate = offers[0]?.total ? ((offers[0].accepted/offers[0].total)*100).toFixed(2) : null;
+  const avg = await OrderModel.aggregate([{ $match: { status:'delivered', assignedAt:{$ne:null}, deliveredAt:{$ne:null} } }, { $project: { mins: { $divide:[{$subtract:['$deliveredAt','$assignedAt']},60000] } } }, { $group: { _id:null, avg:{$avg:'$mins'} } }]);
+  console.log('Dashboard numbers:', JSON.stringify({ totalOrders, delivered, cancelled, netRevenueRs: net, acceptanceRatePct: acceptanceRate, avgDeliveryMinutes: avg[0]?.avg ? Number(avg[0].avg.toFixed(2)) : null }));
+} catch (e) { console.log('Dashboard numbers: (skipped)', e.message); }
 
 console.log('Seed complete. Demo logins:');
 console.log(' admin: admin@bhejodost.com / Password123');

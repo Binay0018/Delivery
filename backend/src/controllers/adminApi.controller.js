@@ -40,8 +40,9 @@ function ensureAdmin(req) {
 
 export async function adminListOrders(req, res) {
   ensureAdmin(req);
-  const { page, limit, skip } = parsePagination(req.query || {});
-  const { status, from, to, vehicleType, driverId, customerId, search } = req.query || {};
+  const query = req.validated?.query || req.query || {};
+  const { page, limit, skip } = parsePagination(query);
+  const { status, from, to, vehicleType, driverId, customerId, search } = query;
   const filter = {};
   if (status) filter.status = status;
   if (vehicleType) filter.serviceType = vehicleType;
@@ -83,8 +84,9 @@ export async function adminGetOrder(req, res) {
 
 export async function adminListDrivers(req, res) {
   ensureAdmin(req);
-  const { page, limit, skip } = parsePagination(req.query || {});
-  const { approvalStatus, online, vehicleType, search } = req.query || {};
+  const query = req.validated?.query || req.query || {};
+  const { page, limit, skip } = parsePagination(query);
+  const { approvalStatus, online, vehicleType, search } = query;
   const filter = {};
   if (approvalStatus) filter.approvalStatus = approvalStatus;
   if (online === 'true' || online === 'false') filter.isOnline = online === 'true';
@@ -145,8 +147,9 @@ export async function adminApproveDriver(req, res) {
 
 export async function adminListPayments(req, res) {
   ensureAdmin(req);
-  const { page, limit, skip } = parsePagination(req.query || {});
-  const { status, from, to } = req.query || {};
+  const query = req.validated?.query || req.query || {};
+  const { page, limit, skip } = parsePagination(query);
+  const { status, from, to } = query;
   const filter = {};
   if (status) filter.status = status;
   const dr = dateRange(from, to); if (dr) filter.createdAt = dr;
@@ -159,8 +162,9 @@ export async function adminListPayments(req, res) {
 
 export async function adminListPayouts(req, res) {
   ensureAdmin(req);
-  const { page, limit, skip } = parsePagination(req.query || {});
-  const { status } = req.query || {};
+  const query = req.validated?.query || req.query || {};
+  const { page, limit, skip } = parsePagination(query);
+  const { status } = query;
   const filter = { type: 'payout' };
   if (status) filter['meta.status'] = status;
   const [payouts, total] = await Promise.all([
@@ -211,7 +215,8 @@ export async function adminUpdateVehicleType(req, res) {
 
 export async function adminListAuditLogs(req, res) {
   ensureAdmin(req);
-  const { page, limit, skip } = parsePagination(req.query || {});
+  const query = req.validated?.query || req.query || {};
+  const { page, limit, skip } = parsePagination(query);
   const [logs, total] = await Promise.all([
     AdminAuditLog.find().sort({ createdAt: -1 }).skip(skip).limit(limit).populate('admin', 'name email').lean(),
     AdminAuditLog.countDocuments(),
@@ -221,9 +226,10 @@ export async function adminListAuditLogs(req, res) {
 
 export async function adminAnalyticsSummary(req, res) {
   ensureAdmin(req);
+  const q = req.validated?.query || req.query || {};
   const now = new Date();
-  const to = req.query?.to ? new Date(req.query.to) : now;
-  const from = req.query?.from ? new Date(req.query.from) : new Date(to.getTime() - 14 * 24 * 60 * 60 * 1000);
+  const to = q?.to ? new Date(q.to) : now;
+  const from = q?.from ? new Date(q.from) : new Date(to.getTime() - 14 * 24 * 60 * 60 * 1000);
   const rangeMs = to.getTime() - from.getTime();
   if (rangeMs < 0) throw ApiError.badRequest('INVALID_RANGE', 'from must be before to');
   if (rangeMs > 90 * 24 * 60 * 60 * 1000) throw ApiError.badRequest('RANGE_TOO_LARGE', 'Range cannot exceed 90 days');
@@ -235,8 +241,13 @@ export async function adminAnalyticsSummary(req, res) {
       { $sort: { _id: 1 } },
     ]),
     Payment.aggregate([
-      { $match: { status: { $in: ['paid', 'partially_refunded'] }, createdAt: { $gte: from, $lte: to } } },
-      { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, amountPaise: { $sum: '$amountPaise' } } },
+      { $match: { status: { $in: ['paid', 'partially_refunded', 'refunded'] }, createdAt: { $gte: from, $lte: to } } },
+      { $group: {
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
+          grossPaise: { $sum: '$amountPaise' },
+          refundedPaise: { $sum: { $ifNull: ['$refundedPaise', 0] } },
+        } },
+      { $project: { _id: 1, grossPaise: 1, refundedPaise: 1, amountPaise: { $subtract: ['$grossPaise', '$refundedPaise'] } } },
       { $sort: { _id: 1 } },
     ]),
     Order.aggregate([
@@ -257,7 +268,11 @@ export async function adminAnalyticsSummary(req, res) {
       const start = new Date(); start.setHours(0,0,0,0);
       const [ordersToday, revToday] = await Promise.all([
         Order.countDocuments({ createdAt: { $gte: start } }),
-        Payment.aggregate([{ $match: { status: { $in: ['paid','partially_refunded'] }, createdAt: { $gte: start } } }, { $group: { _id:null, amountPaise: { $sum: '$amountPaise' } } }]),
+        Payment.aggregate([
+          { $match: { status: { $in: ['paid','partially_refunded','refunded'] }, createdAt: { $gte: start } } },
+          { $group: { _id:null, grossPaise: { $sum: '$amountPaise' }, refundedPaise: { $sum: { $ifNull: ['$refundedPaise', 0] } } } },
+          { $project: { amountPaise: { $subtract: ['$grossPaise', '$refundedPaise'] } } },
+        ]),
       ]);
       return { ordersToday, revenueTodayPaise: revToday[0]?.amountPaise || 0 };
     })(),
@@ -297,8 +312,9 @@ export async function adminLive(req, res) {
 
 export async function adminOutbox(req, res) {
   ensureAdmin(req);
-  const { page, limit, skip } = parsePagination(req.query || {});
-  const { type } = req.query || {};
+  const query = req.validated?.query || req.query || {};
+  const { page, limit, skip } = parsePagination(query);
+  const { type } = query;
   const filter = {};
   if (type) filter.channel = type;
   const [messages, total] = await Promise.all([
