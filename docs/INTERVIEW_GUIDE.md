@@ -4047,3 +4047,24 @@ Known limits (scope):
 - Admin list endpoints use manual validation/clamping (not full Zod schemas on every query param) but enforce admin RBAC, max limit 100, and strict body checks on mutating endpoints.
 - Vehicle-type overrides are merged in-memory and persisted in DB; a fresh process should load overrides on startup (in-memory merge currently applied on update path).
 - No admin UI/compose/Caddy/CI wiring in this step (backend only).
+
+## Step B2a - Admin UI (Orders/Issues + action contracts)
+
+### What was built
+- Admin UI (React + Vite, rontend/admin) with branded shell (sidebar/topbar, responsive) and pages:
+  - **Drivers**: pending/approved/rejected tabs with counts, search/filter, review drawer, doc view, approve/reject (reason required) with audit history.
+  - **Orders**: filterable/paginated list + detail page (timeline, customer/driver/route/fare/payment, offers grouped by attempt, issues, ledger). Actions: assign/reassign (approved+online same vehicle type), cancel (reason required), OTP override (purpose+reason), refund (amount <= refundable, reason required).
+  - **Issues**: open/resolved/all filter, SOS highlighted/sorted first, resolve dialog with required note, order link, sidebar open-issue badge.
+- Shared logic helpers extracted for testability (driverApprovals.logic.js, orderActions.logic.js, issues.logic.js).
+
+### Why actions require reasons
+- Cancel/OTP override/refund/driver-reject are operationally sensitive; reasons create an audit trail (and refund/cancel flows affect money/state). UI enforces min reason length and backend enforces validation/role checks.
+
+### API contract note
+- Cancel is PATCH /api/v1/orders/:orderId/cancel (not POST). Issue resolve is PATCH /api/v1/admin/issues/:issueId. Admin UI contract test asserts client uses correct method/path.
+
+### Live check (HTTP, local backend on 5002)
+- Admin login OK. Orders list total=26, filtered no_driver_found total=13. Order detail keys: order,payments,offers,offersByAttempt,issues,ledger,rating.
+- Assigned approved online two_wheeler driver to LT-20261220-8SVFJ5 => 200 assigned.
+- Cancelled LT-20261220-EQHY2A via PATCH cancel with reason => 200 cancelled (reason recorded).
+- Resolved seeded SOS issue => 200 resolved with note.
