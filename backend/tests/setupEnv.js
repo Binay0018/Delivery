@@ -43,6 +43,7 @@ process.env.AUTH_RATE_LIMIT_WINDOW_SECONDS = '60';
 process.env.AUTH_RATE_LIMIT_MAX = '100000';
 process.env.LOCATION_RATE_LIMIT_WINDOW_SECONDS = '60';
 process.env.LOCATION_RATE_LIMIT_MAX = '100000';
+process.env.QUOTE_TTL_SECONDS = '900';
 
 process.env.TRUST_PROXY = 'false';
 

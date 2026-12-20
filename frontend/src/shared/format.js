@@ -72,6 +72,49 @@ export function formatTime(value) {
   }).format(date);
 }
 
+export function formatCurrency(amount, currency = 'INR') {
+  const value = Number(amount);
+  if (amount === null || amount === undefined || amount === '' || !Number.isFinite(value)) {
+    return '—';
+  }
+
+  if (currency === 'INR') {
+    const formatted = new Intl.NumberFormat('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(value);
+    return `₹${formatted}`;
+  }
+
+  try {
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(value);
+  } catch {
+    return `${currency} ${value.toFixed(2)}`;
+  }
+}
+
+export function formatDistance(meters) {
+  const value = Number(meters);
+  if (meters === null || meters === undefined || meters === '' || !Number.isFinite(value) || value < 0) {
+    return '—';
+  }
+  if (value < 1000) return `${Math.round(value)} m`;
+  return `${(value / 1000).toFixed(1)} km`;
+}
+
+export function formatDuration(seconds) {
+  const value = Number(seconds);
+  if (seconds === null || seconds === undefined || seconds === '' || !Number.isFinite(value) || value < 0) {
+    return '—';
+  }
+
+  const minutes = Math.max(1, Math.ceil(value / 60));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  return remainingMinutes > 0 ? `${hours} hr ${remainingMinutes} min` : `${hours} hr`;
+}
+
 export function formatAddress(address) {
   if (!address) return '—';
   const parts = [address.address];

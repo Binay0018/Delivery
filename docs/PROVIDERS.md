@@ -95,12 +95,24 @@ All live provider calls go through `backend/src/services/externalHttp.service.js
 
 - request timeouts via `AbortController`
 - bounded retries with exponential backoff for network errors, `429`, and `5xx`
-- per-host minimum interval rate limiting (Nominatim uses 1000 ms = max 1 request/second)
-- optional in-memory response caching
+- per-host minimum interval rate limiting (Nominatim and the public OSRM server use 1000 ms = max 1 request/second)
+- optional in-memory response caching (OSRM routes for 60 s; Nominatim searches for 5 minutes and reverse lookups for 24 hours)
 - an optional fallback callback so outages can degrade instead of crashing requests
 
 Live pings are intentionally harmless (`GET`/`HEAD` read or health endpoints, a TCP connect for SMTP, or local VAPID key validation). They do not create payments, send SMS/email, upload files, or deliver notifications.
 
+## Phase 1 routing and geocoding methods
+
+The routing and geocoding providers now expose domain methods used by pricing and booking:
+
+| Domain | Method | Local default | Live implementation |
+|---|---|---|---|
+| Routing | `getRoute({ from, to })` | Haversine distance × 1.3 at 24 km/h average speed | OSRM `/route/v1/driving/...` with 1 req/sec spacing and 60-second cache |
+| Geocoder | `search(query, { limit })` | Bundled local places dataset | Nominatim `/search` with required User-Agent, `countrycodes=in`, 5-minute cache |
+| Geocoder | `reverse({ lat, lng })` | Nearest bundled local place | Nominatim `/reverse` with required User-Agent, 24-hour cache |
+
+If a selected live routing or geocoding provider fails after the shared timeout/retry policy, the service falls back to the local implementation and marks the result as a fallback. This keeps booking usable during an OSRM or Nominatim outage. Address lookups require a signed-in user, so third-party quota is not exposed anonymously.
+
 ## Notes for later phases
 
-Phase 0 registers the catalog, selection, startup logging, fail-fast validation, live pings, and mock/local providers. Later phases add the domain workflows on top of these same providers (pricing/routing/geocoding in Phase 1, driver documents on storage in Phase 2, OTP/payments/cancellation/email in Phase 3, and Web Push in Phase 5). Real credentials are connected one provider at a time in Phase 7; never commit real keys or local `.env` files.
+Phase 0 registered the catalog, selection, startup logging, fail-fast validation, live pings, and mock/local providers. Phase 1 added the routing/geocoding domain methods, fare quotes, and the customer booking UI on top of those providers. Later phases add driver documents on storage in Phase 2, OTP/payments/cancellation/email in Phase 3, and Web Push in Phase 5. Real credentials are connected one provider at a time in Phase 7; never commit real keys or local `.env` files.

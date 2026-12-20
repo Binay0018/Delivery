@@ -2,7 +2,7 @@
 
 > Working product name: **YOURAPP** (configurable). Rename it in one place per side: `APP_NAME` on the backend and `VITE_APP_NAME` on the frontend.
 
-YOURAPP is a Porter-style on-demand delivery platform built in phases: customer and driver web apps, a real-time API, optional Redis, mock/local providers by default, and a provider-agnostic cloud deployment path. The current phase is **Phase 0: monorepo restructure, provider framework, branding, driver simulator**.
+YOURAPP is a Porter-style on-demand delivery platform built in phases: customer and driver web apps, a real-time API, optional Redis, mock/local providers by default, and a provider-agnostic cloud deployment path. The current phase is **Phase 1: vehicle catalog, server-authoritative fares, geocoding and the customer booking UI**.
 
 ## Repository layout
 
@@ -101,6 +101,52 @@ npm run check:providers
 
 This prints the active provider for payments, SMS/OTP, routing, geocoding, email, storage, and push (live vs mock/local) and performs a harmless live ping for each selected real provider. See [`PROVIDERS.md`](PROVIDERS.md) for the full table: env var, default, required credentials, and where to obtain them.
 
+## Phase 1 — upfront pricing, vehicle catalog and geocoding
+
+The customer booking flow is now a Porter-style quote → vehicle → order flow. Prices are never accepted from the client: the API calculates the fare from the active routing provider, the selected vehicle catalog entry and the parcel weight, then stores an immutable pricing snapshot on the order.
+
+### APIs
+
+| Method | Endpoint | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/api/v1/catalog/services` | public | Vehicle catalog with capacity and transparent rates |
+| `POST` | `/api/v1/pricing/quote` | customer | Price a route; returns a single-use quote with `id` and `expiresAt` |
+| `GET` | `/api/v1/geo/search?q=MG%20Road&limit=5` | any signed-in role | Address autocomplete |
+| `GET` | `/api/v1/geo/reverse?lat=12.9756&lng=77.6068` | any signed-in role | Reverse-geocode the current location |
+| `POST` | `/api/v1/orders` | customer | Create an order with `serviceType` + optional `quoteId`; coordinates are required |
+
+A quote is owned by the customer who requested it, expires after `QUOTE_TTL_SECONDS` (default `900` = 15 minutes), and is redeemed exactly once. Order creation verifies the quote's vehicle, weight and pickup/dropoff coordinates before an atomic claim, so two concurrent submissions cannot both use the same fare. Omitting `quoteId` still works: the server prices the order directly from the catalog and routing provider.
+
+Example quote request:
+
+```json
+{
+  "pickup": { "address": "12 MG Road, Bengaluru", "lat": 12.9716, "lng": 77.5946 },
+  "dropoff": { "address": "45 Church Street, Bengaluru", "lat": 12.9756, "lng": 77.6036 },
+  "serviceType": "two_wheeler",
+  "weightKg": 1.5
+}
+```
+
+### Vehicle catalog and fare formula
+
+| Vehicle | Capacity | Base fare | Included | Per km | Per min | Minimum | Platform fee |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Two-wheeler | 20 kg | ₹30 | 3 km | ₹12 | ₹1 | ₹45 | ₹5 |
+| Three-wheeler | 500 kg | ₹90 | 3 km | ₹22 | ₹1.50 | ₹120 | ₹10 |
+| Mini truck | 750 kg | ₹180 | 5 km | ₹28 | ₹2 | ₹250 | ₹15 |
+| Pickup truck | 1,500 kg | ₹300 | 5 km | ₹38 | ₹2.50 | ₹420 | ₹20 |
+
+Fares use integer paise internally: `base + distance beyond included km + time charge`, raised to the minimum fare when needed, plus the platform fee and 5% GST. Every quote/order stores the rates used, so later catalog changes do not rewrite historical fares.
+
+### Booking UI and provider behaviour
+
+- **Customer app:** address autocomplete plus “Use my location”, vehicle cards with capacity/rates, automatic debounced fare quotes, a full fare breakdown, and fare/vehicle details on order cards and order detail.
+- **Driver app:** assigned orders show the required vehicle and route distance/ETA.
+- **Routing:** `haversine` is the zero-network local default. Selecting `osrm` uses live road distance/duration with a 1 req/sec cap and 60-second route cache; if OSRM fails, pricing falls back to haversine and marks `route.fallbackUsed=true`.
+- **Geocoding:** `local` uses a bundled Bengaluru/India demo places dataset. Selecting `nominatim` requires `NOMINATIM_USER_AGENT`, enforces ≤1 req/sec, caches searches for 5 minutes and reverse lookups for 24 hours; provider outages fall back to the local dataset.
+- All new variables (`QUOTE_TTL_SECONDS`) are present in `backend/.env.example`, `docker-compose.yml`, `deploy/docker-compose.prod.yml`, `deploy/.env.production.example`, and the Zod schema.
+
 ## Branding
 
 - **Backend:** `APP_NAME` in `backend/.env` (default `YOURAPP`), exposed through `backend/src/config/branding.js` and used in logs, seed defaults, notifications, and emails.
@@ -110,7 +156,7 @@ This prints the active provider for payments, SMS/OTP, routing, geocoding, email
 
 ## Driver simulator (demos without real phones)
 
-`npm run simulate:drivers` creates/logs in demo driver accounts through the public API, marks them online (Phase 2 wires availability to the real endpoint/socket event), optionally assigns pending orders round-robin with admin credentials, and posts realistic location updates along each active pickup → dropoff route.
+`npm run simulate:drivers` creates/logs in demo driver accounts through the public API, marks them online (Phase 2 wires availability to the real endpoint/socket event), optionally assigns pending orders round-robin with admin credentials, and posts realistic location updates along each active pickup → dropoff route. Simulator orders now receive server-computed fares from the Phase 1 catalog.
 
 ```powershell
 # Run continuously until Ctrl+C (assign orders manually to the printed driver IDs)

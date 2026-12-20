@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { formatAddress, formatDateTime } from '../format.js';
+import { formatAddress, formatCurrency, formatDateTime } from '../format.js';
 import StatusBadge from './StatusBadge.jsx';
 
 export default function OrderCard({ order, actionLabel = 'View details', showCustomer = false }) {
@@ -45,6 +45,18 @@ export default function OrderCard({ order, actionLabel = 'View details', showCus
           <div>
             <dt>Driver</dt>
             <dd>{order.driver.name}</dd>
+          </div>
+        )}
+        {(order.pricing?.serviceName || order.serviceType) && (
+          <div>
+            <dt>Vehicle</dt>
+            <dd>{order.pricing?.serviceName || order.serviceType}</dd>
+          </div>
+        )}
+        {order.pricing?.total != null && (
+          <div>
+            <dt>Fare</dt>
+            <dd>{formatCurrency(order.pricing.total, order.pricing.currency)}</dd>
           </div>
         )}
         <div>

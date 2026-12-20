@@ -9,6 +9,8 @@ import {
   driverNextAction,
   formatAddress,
   formatDateTime,
+  formatDistance,
+  formatDuration,
   formatTime,
   statusLabel,
   trackingActive,
@@ -367,6 +369,21 @@ export default function OrderDetailPage() {
                   {order.parcel?.weightKg ? ` · ${order.parcel.weightKg} kg` : ''}
                 </dd>
               </div>
+              {(order.pricing?.serviceName || order.serviceType) && (
+                <div>
+                  <dt>Vehicle</dt>
+                  <dd>{order.pricing?.serviceName || order.serviceType}</dd>
+                </div>
+              )}
+              {order.route && (
+                <div>
+                  <dt>Route</dt>
+                  <dd>
+                    {formatDistance(order.route.distanceMeters)} ·{' '}
+                    {formatDuration(order.route.durationSeconds)}
+                  </dd>
+                </div>
+              )}
               {order.notes && (
                 <div>
                   <dt>Notes</dt>

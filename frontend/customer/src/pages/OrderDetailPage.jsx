@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, describeApiError } from '@shared/api.js';
 import { useAuth } from '@shared/auth.jsx';
+import FareBreakdown from '@shared/components/FareBreakdown.jsx';
 import LoadingScreen from '@shared/components/LoadingScreen.jsx';
 import MapView from '@shared/components/MapView.jsx';
 import StatusBadge from '@shared/components/StatusBadge.jsx';
@@ -9,6 +10,8 @@ import {
   customerCanCancel,
   formatAddress,
   formatDateTime,
+  formatDistance,
+  formatDuration,
   formatTime,
   statusLabel,
   trackingActive,
@@ -244,6 +247,21 @@ export default function OrderDetailPage() {
                   {order.parcel?.weightKg ? ` · ${order.parcel.weightKg} kg` : ''}
                 </dd>
               </div>
+              {(order.pricing?.serviceName || order.serviceType) && (
+                <div>
+                  <dt>Vehicle</dt>
+                  <dd>{order.pricing?.serviceName || order.serviceType}</dd>
+                </div>
+              )}
+              {order.route && (
+                <div>
+                  <dt>Route</dt>
+                  <dd>
+                    {formatDistance(order.route.distanceMeters)} ·{' '}
+                    {formatDuration(order.route.durationSeconds)}
+                  </dd>
+                </div>
+              )}
               {order.notes && (
                 <div>
                   <dt>Notes</dt>
@@ -266,6 +284,24 @@ export default function OrderDetailPage() {
               )}
             </dl>
           </section>
+
+          {order.pricing && (
+            <section className="card">
+              <div className="section-head">
+                <div>
+                  <p className="eyebrow">Fare</p>
+                  <h2>Fare summary</h2>
+                </div>
+                {order.route && (
+                  <span className="muted small">
+                    {formatDistance(order.route.distanceMeters)} ·{' '}
+                    {formatDuration(order.route.durationSeconds)}
+                  </span>
+                )}
+              </div>
+              <FareBreakdown pricing={order.pricing} />
+            </section>
+          )}
 
           <section className="card">
             <h2>Status timeline</h2>

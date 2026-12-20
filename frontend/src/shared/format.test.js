@@ -4,7 +4,10 @@ import {
   customerCanCancel,
   driverNextAction,
   formatAddress,
+  formatCurrency,
   formatDateTime,
+  formatDistance,
+  formatDuration,
   formatTime,
   isTerminalStatus,
   statusLabel,
@@ -74,5 +77,29 @@ describe('order format helpers', () => {
     expect(validCoordinates({ lat: null, lng: 77.5946 })).toBe(false);
     expect(validCoordinates({})).toBe(false);
     expect(validCoordinates(undefined)).toBe(false);
+  });
+
+  it('formats INR fares, distances and durations for the booking UI', () => {
+    expect(formatCurrency(52.5)).toBe('₹52.50');
+    expect(formatCurrency(140.7, 'INR')).toBe('₹140.70');
+    expect(formatCurrency(123456.78)).toContain('1,23,456.78');
+    expect(formatCurrency(0)).toBe('₹0.00');
+    expect(formatCurrency(null)).toBe('—');
+    expect(formatCurrency(undefined)).toBe('—');
+    expect(formatCurrency('not-a-number')).toBe('—');
+
+    expect(formatDistance(0)).toBe('0 m');
+    expect(formatDistance(850)).toBe('850 m');
+    expect(formatDistance(1000)).toBe('1.0 km');
+    expect(formatDistance(1300)).toBe('1.3 km');
+    expect(formatDistance(-1)).toBe('—');
+    expect(formatDistance(null)).toBe('—');
+
+    expect(formatDuration(30)).toBe('1 min');
+    expect(formatDuration(600)).toBe('10 min');
+    expect(formatDuration(3600)).toBe('1 hr');
+    expect(formatDuration(5400)).toBe('1 hr 30 min');
+    expect(formatDuration(-5)).toBe('—');
+    expect(formatDuration(undefined)).toBe('—');
   });
 });

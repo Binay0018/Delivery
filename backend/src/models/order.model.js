@@ -1,5 +1,11 @@
 import mongoose from 'mongoose';
+import {
+  DEFAULT_SERVICE_TYPE,
+  MAX_SERVICE_CAPACITY_KG,
+  SERVICE_TYPE_IDS,
+} from '../constants/pricingCatalog.js';
 import { ALL_ORDER_STATUSES, ORDER_STATUS } from '../constants/orderStatus.js';
+import { pricingSchema, routeSummarySchema } from './pricing.schema.js';
 
 const locationSchema = new mongoose.Schema(
   {
@@ -58,7 +64,7 @@ const parcelSchema = new mongoose.Schema(
     weightKg: {
       type: Number,
       min: [0.01, 'Weight must be greater than 0'],
-      max: [1000, 'Weight must be at most 1000 kg'],
+      max: [MAX_SERVICE_CAPACITY_KG, `Weight must be at most ${MAX_SERVICE_CAPACITY_KG} kg`],
       default: null,
     },
   },
@@ -138,6 +144,28 @@ const orderSchema = new mongoose.Schema(
       type: parcelSchema,
       required: true,
     },
+    serviceType: {
+      type: String,
+      enum: {
+        values: SERVICE_TYPE_IDS,
+        message: 'Service type must be one of: {VALUES}',
+      },
+      default: DEFAULT_SERVICE_TYPE,
+      required: true,
+    },
+    route: {
+      type: routeSummarySchema,
+      required: true,
+    },
+    pricing: {
+      type: pricingSchema,
+      required: true,
+    },
+    quote: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Quote',
+      default: null,
+    },
     notes: {
       type: String,
       trim: true,
@@ -192,5 +220,8 @@ orderSchema.index({ driver: 1, status: 1, createdAt: -1 });
 
 // Admin/ops board: all orders filtered by status.
 orderSchema.index({ status: 1, createdAt: -1 });
+
+// Dispatch/ops filtering by vehicle type.
+orderSchema.index({ serviceType: 1, status: 1, createdAt: -1 });
 
 export const Order = mongoose.model('Order', orderSchema);

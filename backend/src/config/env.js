@@ -142,6 +142,9 @@ const envSchema = z
     ORDER_CACHE_TTL_SECONDS: z.coerce.number().int().min(0).max(3600).default(30),
     LOCATION_CACHE_TTL_SECONDS: z.coerce.number().int().min(0).max(3600).default(5),
 
+    // Fare quotes are single-use and expire quickly so prices cannot go stale.
+    QUOTE_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(900),
+
     // Set true only behind a trusted reverse proxy (correct client IPs for rate limiting).
     TRUST_PROXY: booleanFromString(false),
 

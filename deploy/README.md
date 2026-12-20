@@ -9,7 +9,7 @@ This directory contains a provider-agnostic production deployment for a single U
 - `backup.sh` — nightly compressed `mongodump` with retention and archive validation.
 - `.env.production.example` — template for `/opt/livetrack/.env.production` (copy on the server and `chmod 600`; never commit the real file).
 
-For concepts, architecture diagrams, Q&A, trade-offs, and failure modes, see the **Day 6** and **Phase 0** sections of [`../docs/INTERVIEW_GUIDE.md`](../docs/INTERVIEW_GUIDE.md). Provider defaults, env vars, and where to obtain real credentials are documented in [`../docs/PROVIDERS.md`](../docs/PROVIDERS.md).
+For concepts, architecture diagrams, Q&A, trade-offs, and failure modes, see the **Day 6**, **Phase 0**, and **Phase 1** sections of [`../docs/INTERVIEW_GUIDE.md`](../docs/INTERVIEW_GUIDE.md). Provider defaults, env vars, and where to obtain real credentials are documented in [`../docs/PROVIDERS.md`](../docs/PROVIDERS.md).
 
 ## 1. Prerequisites
 
@@ -61,6 +61,7 @@ Important values:
 - `MONGO_ROOT_PASSWORD` must be URL-safe (hex is ideal) because it is embedded in `MONGO_URI`.
 - `API_DOMAIN`, `CUSTOMER_DOMAIN`, `DRIVER_DOMAIN`, and `ACME_EMAIL` must be real public values for this target.
 - `ADMIN_*` credentials are used by the one-time admin seed command; `ADMIN_NAME` defaults to `YOURAPP Admin`.
+- `QUOTE_TTL_SECONDS` (default `900`) controls how long a customer's single-use fare quote stays valid before the booking UI must request a fresh estimate.
 - Provider variables default to mock/local implementations in `.env.production.example`; keep them until you intentionally connect a real provider, then add only that provider's credentials. Run `docker compose --env-file .env.production -f docker-compose.prod.yml exec api npm run check:providers` after changing providers.
 - Keep `COOKIE_SECURE=true` and `TRUST_PROXY=true` (already set in the Compose file); the API is behind HTTPS Caddy, and rate limiting keys use `X-Forwarded-For` correctly only when proxy trust is configured.
 

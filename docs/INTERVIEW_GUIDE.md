@@ -15,7 +15,9 @@ This file is both the project README and my interview preparation guide. A new s
 
 > **Day 6 status:** All six days are implemented. The API covers auth/RBAC, orders, live GPS, optional Redis, rate limiting, caching, and notifications; the React/Vite customer and driver apps provide Leaflet/OpenStreetMap live maps and browser GPS sharing. Day 5 added multi-stage frontend Dockerfiles, Nginx SPA config, Compose `customer-web`/`driver-web` services, GitHub Actions CI, and the GHCR image-publish workflow. Day 6 adds a production single-VM stack in `deploy/` (GHCR images, authenticated MongoDB/Redis, Caddy automatic HTTPS on three subdomains, security headers, healthchecks, log rotation), a manual-promotion SSH deployment workflow with post-deploy HTTPS smoke checks, VM bootstrap and MongoDB backup scripts, and CI validation of the production config. Verification: **API 8 suites / 50 tests**, **frontend 2 files / 9 tests**, both Vite production builds, browser end-to-end smoke test, live two-instance Redis verification (`npm run verify:redis`), production `docker compose config`, `caddy validate`, shell syntax checks, and a local production-style stack smoke test (auth, healthchecks, routing, headers, CORS, SPA fallback, Socket.IO handshake, admin seed, backup). The real cloud rollout is documented as an operator step because no cloud VM, DNS domain, or GitHub environment credentials are available in this workspace.
 
-> **Phase 0 status (current):** The repository is now split into `backend/` (API source, tests, scripts, Dockerfile, env template), `frontend/` (customer + driver apps and shared code), `deploy/` (production Compose, Caddy, deploy/backup scripts), and `docs/` (`README.md`, `PROVIDERS.md`, and this guide). A thin root `package.json` provides convenience scripts without shared `node_modules`. Phase 0 added the provider framework (`backend/src/providers/**`, `npm run check:providers`, startup logging, fail-fast credential validation), single-source branding (`APP_NAME` + `frontend/src/shared/theme.js` + `VITE_APP_NAME`), the no-phone driver simulator (`npm run simulate:drivers` + Chrome DevTools Sensors docs), and `docs/PROVIDERS.md`. Verification: **API 9 suites / 58 tests** (the original 8 suites / 50 tests plus new provider/branding/simulator tests), **frontend 3 files / 13 tests** (original 2 / 9 plus theme/branding tests), both frontend builds, `docker compose config`, dev Compose build/up health, production Compose validation, provider checks, and a live smoke test of the simulator/API flow.
+> **Phase 0 status:** The repository is now split into `backend/` (API source, tests, scripts, Dockerfile, env template), `frontend/` (customer + driver apps and shared code), `deploy/` (production Compose, Caddy, deploy/backup scripts), and `docs/` (`README.md`, `PROVIDERS.md`, and this guide). A thin root `package.json` provides convenience scripts without shared `node_modules`. Phase 0 added the provider framework (`backend/src/providers/**`, `npm run check:providers`, startup logging, fail-fast credential validation), single-source branding (`APP_NAME` + `frontend/src/shared/theme.js` + `VITE_APP_NAME`), the no-phone driver simulator (`npm run simulate:drivers` + Chrome DevTools Sensors docs), and `docs/PROVIDERS.md`. Verification: **API 9 suites / 58 tests** (the original 8 suites / 50 tests plus new provider/branding/simulator tests), **frontend 3 files / 13 tests** (original 2 / 9 plus theme/branding tests), both frontend builds, `docker compose config`, dev Compose build/up health, production Compose validation, provider checks, and a live smoke test of the simulator/API flow.
+>
+> **Phase 1 status (current):** The app now has a code-based INR vehicle catalog (two-wheeler, three-wheeler, mini truck, pickup truck), server-authoritative integer-paise fare calculation, single-use expiring quote documents, authenticated local/Nominatim geocoding, routing provider route estimates with haversine fallback, and a redesigned customer booking screen with address autocomplete, vehicle cards, automatic fare quotes and full fare breakdowns. Quotes are atomically redeemed during order creation; tampered prices, mismatched quotes, expired/reused quotes, and concurrent double-redemption are rejected. Verification: **API 10 suites / 70 tests** (Phase 0's 9/58 plus 12 new pricing/geocoding/quote tests), **frontend 4 files / 19 tests** (Phase 0's 3/13 plus 6 new format/pricing helper tests), both frontend production builds, `docker compose config` (local + production), `npm run check:providers` (7/7 mock/local), and a live API + browser booking smoke test creating a server-priced order through the new UI.
 
 ---
 
@@ -3168,7 +3170,7 @@ There are two independent firewall layers: the cloud provider's security group/n
 **Driver simulator** (`backend/scripts/simulateDrivers.js`, `npm run simulate:drivers`)
 
 - Uses the public API only: registers/logs in demo drivers (`driver1@yourapp.dev`, `driver2@yourapp.dev` / `Driver@12345` by default, overridable), marks them online (Phase 2 wires the real availability endpoint; Phase 0 logs the online state), optionally logs in as admin and assigns pending orders round-robin (`--auto-assign`), then polls driver orders and posts location updates along assigned routes.
-- Pure geo helpers live in `backend/src/utils/geo.js` (`haversineMeters`, `bearingDegrees`, `interpolateCoordinates`, `advanceAlongRoute`) and are unit-tested; Phase 1 will swap straight-line movement for the selected routing provider's geometry. Supports `--once`, `--ticks=N`, `--interval-ms=N`, `--speed-kph=N`, `--auto-assign`, `--help`, and `SIMULATE_*` env overrides.
+- Pure geo helpers live in `backend/src/utils/geo.js` (`haversineMeters`, `bearingDegrees`, `interpolateCoordinates`, `advanceAlongRoute`) and are unit-tested. The simulator still uses straight-line interpolation; Phase 1 kept it unchanged and uses routing providers only for server-side fare calculation. Supports `--once`, `--ticks=N`, `--interval-ms=N`, `--speed-kph=N`, `--auto-assign`, `--help`, and `SIMULATE_*` env overrides.
 - `docs/README.md` documents Chrome DevTools → **More tools → Sensors → Location** for faking browser GPS in the driver app when a real phone is not available.
 
 **Tests and validation**
@@ -3336,7 +3338,7 @@ flowchart TD
 
 **Simply:** Demo drivers are real API users. The simulator logs them in and posts location updates so customers see movement without a phone. For the real UI, Chrome DevTools Sensors lets you type coordinates as fake GPS.
 
-**In depth:** The simulator reuses the same REST endpoints as the browser driver app (`/auth/register`, `/auth/login`, `/orders`, `/orders/:id/location`), so ownership checks, validation, rate limits, and Socket.IO broadcasts all run unchanged. It maintains per-order distance progress, advances along pickup→dropoff using haversine distance, and sends heading/speed/accuracy that look like a real GPS device. It starts at pickup while `assigned`, then moves after the driver marks `picked_up`/`in_transit`; Phase 1 replaces straight-line geometry with the selected routing provider, and Phase 2 replaces logged "online" with the real availability endpoint/events. Chrome DevTools → Sensors → Location overrides `navigator.geolocation` in the page, which exercises the actual driver browser code (`useLocationSharing`).
+**In depth:** The simulator reuses the same REST endpoints as the browser driver app (`/auth/register`, `/auth/login`, `/orders`, `/orders/:id/location`), so ownership checks, validation, rate limits, and Socket.IO broadcasts all run unchanged. It maintains per-order distance progress, advances along pickup→dropoff using haversine distance, and sends heading/speed/accuracy that look like a real GPS device. It starts at pickup while `assigned`, then moves after the driver marks `picked_up`/`in_transit`; Phase 2 replaces logged "online" with the real availability endpoint/events. Phase 1 uses routing providers for server-side fare estimates, while geometry-based simulator movement remains a future enhancement. Chrome DevTools → Sensors → Location overrides `navigator.geolocation` in the page, which exercises the actual driver browser code (`useLocationSharing`).
 
 ### 6. How to test Phase 0 (checklist)
 
@@ -3377,7 +3379,7 @@ flowchart TD
 
 **Q7. How does the driver simulator work, and why is it valuable?**
 
-**Sample answer:** "It logs in demo driver accounts through the public API and posts the same REST location updates the browser sends, advancing each active order from pickup to dropoff with plausible heading/speed. It can optionally use admin credentials to assign pending orders round-robin. This makes demos, integration testing, and load tests possible without phones, while exercising real auth, ownership, validation, rate limits, and Socket.IO fan-out. For the browser UI, Chrome DevTools Sensors location override exercises the real frontend geolocation code. The current straight-line interpolation is isolated in `utils/geo.js` so Phase 1 can swap in the routing provider's geometry."
+**Sample answer:** "It logs in demo driver accounts through the public API and posts the same REST location updates the browser sends, advancing each active order from pickup to dropoff with plausible heading/speed. It can optionally use admin credentials to assign pending orders round-robin. This makes demos, integration testing, and load tests possible without phones, while exercising real auth, ownership, validation, rate limits, and Socket.IO fan-out. For the browser UI, Chrome DevTools Sensors location override exercises the real frontend geolocation code. The current straight-line interpolation is isolated in `utils/geo.js`; Phase 1 uses the routing provider for server-side fare calculation and leaves geometry-based simulator movement as a later enhancement."
 
 **Q8. What could go wrong after moving the backend into `backend/`, and how did you protect against it?**
 
@@ -3394,7 +3396,7 @@ flowchart TD
 | External HTTP | Shared wrapper with timeout/retry/rate/cache/fallback | `fetch` per service | Consistent policy compliance and outage behavior | Wrapper complexity; tests should clear cache/rate state |
 | Branding model | Env name + one backend branding module + one frontend theme file + Vite HTML plugin | Search/replace product name | Rename without touching components/templates; works for any final name | Requires rebuild/redeploy of static frontend and passing build args |
 | Stable technical IDs | Keep DB/image/cookie/order prefix/Redis namespace | Rename every `livetrack` occurrence immediately | Avoid breaking persisted data, GHCR packages, tests, Day 1–6 docs | Old working name remains in technical identifiers until a deliberate rename |
-| Simulator location | REST-only straight-line simulator in backend scripts | Socket.IO simulator + real maps routing | Simple, uses public API, works before Phase 1/2 | Less realistic geometry/availability until Phase 1/2 wire providers/endpoints |
+| Simulator location | REST-only straight-line simulator in backend scripts | Socket.IO simulator + real maps routing | Simple, uses public API, works before Phase 2 availability endpoints | Less realistic geometry/availability until a future simulator geometry upgrade and Phase 2 availability endpoint |
 | Local Compose env | Defaults work without `.env`; optional `--env-file backend/.env` | Require root `.env` symlink/copy | Clean single `backend/.env` file; fresh clone works immediately | Docs must show `--env-file` when backend env values should drive Compose |
 
 ### 9. Failure modes and operational notes (Phase 0)
@@ -3422,3 +3424,293 @@ flowchart TD
 - [x] Compose, CI/CD, deploy docs/scripts, and guide path references updated for the new structure.
 - [x] Original tests preserved (8/50 backend, 2/9 frontend) plus new provider/branding tests (9/58 backend, 3/13 frontend).
 - [x] Frontend builds, Compose config validation, Docker health/smoke, production validation, and Phase 0 git commit completed.
+
+---
+
+## Phase 1 — Vehicle Catalog, Server-Authoritative Pricing, Geocoding and Booking UI
+
+> Working name: **YOURAPP**. This phase turns the booking form into a Porter-style quote → vehicle → order flow. The server owns every rupee: clients send coordinates, vehicle choice and weight, and the API returns and later redeems a single-use, expiring fare quote.
+
+### 1. What was built
+
+**Pricing catalog and pure fare calculator** (`backend/src/constants/pricingCatalog.js`, `backend/src/services/pricing.service.js`)
+
+- Frozen, code-based INR catalog (`catalogVersion: phase1-2026-01`) with four vehicles:
+  - `two_wheeler`: 20 kg, ₹30 base, 3 km included, ₹12/km, ₹1/min, ₹45 minimum, ₹5 platform fee.
+  - `three_wheeler`: 500 kg, ₹90 base, 3 km included, ₹22/km, ₹1.50/min, ₹120 minimum, ₹10 platform fee.
+  - `mini_truck`: 750 kg, ₹180 base, 5 km included, ₹28/km, ₹2/min, ₹250 minimum, ₹15 platform fee.
+  - `pickup_truck`: 1,500 kg, ₹300 base, 5 km included, ₹38/km, ₹2.50/min, ₹420 minimum, ₹20 platform fee.
+- `calculateFare()` is pure and synchronous: converts rupee rates to integer paise, charges distance only beyond included km, prorates per-minute rate by route seconds, applies the minimum-fare adjustment when needed, adds platform fee and 5% GST, and returns both amounts and rate snapshot fields.
+- Weight is validated against the selected vehicle's capacity (`PARCEL_TOO_HEAVY` 400); unknown vehicles return `INVALID_SERVICE_TYPE` 400. The reusable `pricingSchema` and `routeSummarySchema` Mongoose sub-schemas freeze the rate/route snapshot into quotes and orders, so later catalog changes cannot rewrite historical fares.
+
+**Quotes: model, lifecycle and atomic redemption** (`backend/src/models/quote.model.js`, `pricing.validator.js`, `pricing.routes.js`, `pricing.controller.js`, `pricing.service.js`)
+
+- `Quote` stores `customer`, `serviceType`, pickup/dropoff coordinates (+ optional address), optional `parcelWeightKg`, `route` snapshot, `pricing` snapshot, `expiresAt`, `usedAt`, and the resulting `order`. Indexes: `{customer, createdAt}` and `{expiresAt}`.
+- `POST /api/v1/pricing/quote` is authenticated and **customer-only** (`authorize(ROLES.CUSTOMER)`). Strict Zod input accepts pickup/dropoff coordinates, optional address, optional `serviceType` (defaults to two-wheeler) and optional `weightKg` from 0.01–1500. Any client amount field such as `total` or `pricing` is rejected with 400.
+- Quotes expire after `QUOTE_TTL_SECONDS` (default 900 seconds) and are owned by the requesting customer. Redemption checks: exists (`QUOTE_NOT_FOUND` 404), owner (`QUOTE_ACCESS_DENIED` 403), not used/expired (`QUOTE_ALREADY_USED` / `QUOTE_EXPIRED` 409), and exact match on service type, weight (1 g tolerance) and pickup/dropoff coordinates (1e-5° tolerance) (`QUOTE_MISMATCH` 409).
+- Claiming is atomic: `Quote.findOneAndUpdate({ _id, customer, usedAt: null, expiresAt: { $gt: now } }, { $set: { usedAt: now } })`. Two concurrent order requests with the same quote cannot both win; loser gets `QUOTE_ALREADY_USED`. If order persistence fails before the order is created, `releaseQuoteClaim()` resets `usedAt` best-effort; after a successful order, `attachQuoteToOrder()` links `quote.order`.
+
+**Order integration** (`backend/src/models/order.model.js`, `order.service.js`, `order.validator.js`)
+
+- Orders now require pickup/dropoff coordinates, store `serviceType`, `route`, `pricing`, and optional `quote` reference, and expose a `{ serviceType, status, createdAt }` index for later dispatch filtering. Parcel weight max was raised to 1,500 kg to match pickup-truck capacity.
+- `POST /api/v1/orders` accepts optional `serviceType` and optional `quoteId`, still with `.strict()` Zod validation so client `total`, `pricing`, `status`, `driver`, etc. are rejected. With `quoteId`, the order uses the quote's authoritative snapshot; without it, the server recomputes the route and fare from the catalog and routing provider. Existing order tests continue to pass unchanged because their payloads already included coordinates.
+
+**Routing and geocoding providers** (`routing.providers.js`, `geocoder.providers.js`, `geocoderPlaces.js`, `geocoding.service.js`)
+
+- Routing adapters gain `getRoute({from, to})` returning normalized `{ distanceMeters, durationSeconds, provider, mode, fallbackUsed }`. Local `haversine` multiplies straight-line distance by 1.3 for a road approximation and uses a 24 km/h average speed. Live `osrm` calls `/route/v1/driving/...` with `User-Agent`, 8 s timeout, 1 retry, 1 req/sec spacing, and 60 s route cache.
+- Geocoding adapters gain `search(query, {limit})` and `reverse({lat,lng})` returning normalized `{ id, label, address, lat, lng, source }`. Local uses a bundled offline Bengaluru-focused dataset (`geocoderPlaces.js`) with scored search and nearest-place reverse lookup. Live `nominatim` requires `NOMINATIM_USER_AGENT`, sends `countrycodes=in`, enforces 1 req/sec, caches searches 5 minutes and reverse lookups 24 hours.
+- `pricing.service.getRouteEstimate()` catches live routing failures and falls back to deterministic haversine, marking `fallbackUsed=true` and logging a warning; `geocoding.service` similarly falls back to the local place dataset for search/reverse failures. Authenticated endpoints: `GET /api/v1/geo/search?q=&limit=` and `GET /api/v1/geo/reverse?lat=&lng=`. Public `GET /api/v1/catalog/services` exposes the vehicle catalog and default selection.
+- `QUOTE_TTL_SECONDS` was added to `backend/src/config/env.js` (int 30–3600, default 900), `backend/.env.example`, `docker-compose.yml`, `deploy/docker-compose.prod.yml`, `deploy/.env.production.example`, and `backend/tests/setupEnv.js`.
+
+**Customer and driver UI**
+
+- `frontend/src/shared/format.js` adds `formatCurrency` (Indian `en-IN` grouping and ₹ symbol), `formatDistance`, and `formatDuration`; `frontend/src/shared/pricing.js` adds weight normalization, service-fit/chooser helpers, and `buildQuotePayload` / `buildOrderPayload` that deliberately omit any fare/amount fields.
+- New shared `PlaceSearch` component: 250 ms debounced autocomplete, loading/error/empty states, keyboard Escape/blur close, selection required to set coordinates, and optional "Use my location" that reverse-geocodes the device's actual GPS coordinates (falling back to coordinate text if reverse geocoding fails). New shared `FareBreakdown` component shows base fare, billable distance, time charge, minimum-fare adjustment when applied, platform fee, GST and total.
+- Customer `NewOrderPage` was redesigned into a two-column booking screen: route section with pickup/dropoff autocomplete, live map preview, vehicle cards showing capacity/rates and disabling overweight choices, recipient/parcel/notes fields, and a sticky fare panel that automatically debounces quote requests, shows route distance/ETA/source/expiry, full fare breakdown, and server errors. Submitting sends only the quote id and order details; if the quote expired/mismatched while filling the form, the UI refreshes the estimate and shows the server error.
+- Customer order detail shows vehicle, route distance/ETA, and a Fare summary card; `OrderCard` shows vehicle and formatted fare; driver order detail shows required vehicle and route summary. Styles were added for booking grid, vehicle cards, autocomplete suggestions and fare breakdown with responsive single-column fallbacks.
+
+**Tests**
+
+- New `backend/tests/pricing.test.js` (12 tests): public catalog shape/rates; integer-paise fare math including minimum fare, slab/time/GST for two-wheeler and mini-truck; capacity/unknown-vehicle errors; deterministic local routing and live-to-haversine fallback; geocoding auth/validation/local search/reverse and live-to-local fallback; Nominatim policy User-Agent + cached repeat search via stubbed `fetch`; customer-only quote auth/zod tamper/capacity checks and persisted quote; quote redemption + snapshot + replay 409; ownership/vehicle/weight/coordinate mismatch and expiry; concurrent double-redemption race; direct order pricing without quote including missing coordinates and overweight rejection.
+- Frontend tests: `format.test.js` adds currency/distance/duration coverage; new `pricing.test.js` (5 tests) covers weight normalization, vehicle selection, payload builders excluding amounts, and quote expiry detection. Total frontend is now 4 files / 19 tests.
+
+### 2. Project structure (Phase 1 changes)
+
+```text
+Delivery/
+├── backend/
+│   ├── src/
+│   │   ├── constants/pricingCatalog.js      # NEW frozen INR vehicle catalog & lookup
+│   │   ├── models/
+│   │   │   ├── pricing.schema.js            # NEW routeSummarySchema + pricingSchema
+│   │   │   ├── quote.model.js               # NEW single-use expiring Quote model
+│   │   │   └── order.model.js               # + coords required, serviceType/route/pricing/quote, index
+│   │   ├── providers/adapters/
+│   │   │   ├── routing.providers.js         # + getRoute / buildHaversineRoute / OSRM route
+│   │   │   ├── geocoder.providers.js        # + search/reverse + Nominatim cache/policy
+│   │   │   └── geocoderPlaces.js            # NEW bundled offline places dataset
+│   │   ├── services/
+│   │   │   ├── pricing.service.js           # NEW catalog, calculateFare, quotes, atomic claim
+│   │   │   ├── geocoding.service.js         # NEW search/reverse with local fallback
+│   │   │   └── order.service.js             # + quote redemption / authoritative pricing
+│   │   ├── validators/{pricing,geo,order}.validator.js
+│   │   ├── controllers/{catalog,pricing,geo}.controller.js
+│   │   ├── routes/{catalog,pricing,geo}.routes.js + routes/index.js
+│   │   └── config/env.js                    # + QUOTE_TTL_SECONDS
+│   ├── tests/pricing.test.js                # NEW 12 tests (pricing, geo, quotes, race)
+│   ├── tests/setupEnv.js                    # + QUOTE_TTL_SECONDS
+│   └── .env.example                         # + QUOTE_TTL_SECONDS
+├── frontend/
+│   ├── customer/src/pages/NewOrderPage.jsx  # redesigned quote-driven booking UI
+│   ├── customer/src/pages/OrderDetailPage.jsx # + vehicle/route/fare summary
+│   ├── driver/src/pages/OrderDetailPage.jsx # + vehicle/route details
+│   └── src/shared/
+│       ├── format.js (+ format.test.js)     # + formatCurrency/formatDistance/formatDuration
+│       ├── pricing.js (+ pricing.test.js)   # NEW payload/fit/expiry helpers
+│       ├── components/{PlaceSearch,FareBreakdown,OrderCard}.jsx
+│       └── styles.css                       # booking/service/autocomplete/fare styles
+├── deploy/
+│   ├── docker-compose.prod.yml              # + QUOTE_TTL_SECONDS
+│   ├── .env.production.example              # + QUOTE_TTL_SECONDS
+│   └── README.md                            # + Phase 1 guide/env note
+├── docs/
+│   ├── README.md                            # + Phase 1 architecture/API/catalog docs
+│   ├── PROVIDERS.md                         # + domain methods and caching/policy notes
+│   └── INTERVIEW_GUIDE.md                   # + this Phase 1 section
+├── docker-compose.yml                       # + QUOTE_TTL_SECONDS
+```
+
+### 3. How to run and test Phase 1
+
+```powershell
+# From D:\Delivery
+npm run test:backend             # Jest; needs local MongoDB on TEST_MONGO_URI
+npm run test:frontend            # Vitest
+npm run build:frontend           # dist/customer + dist/driver
+npm run check:providers          # 7/7 mock/local pass
+docker compose config --quiet
+docker compose --env-file deploy/.env.production.example -f deploy/docker-compose.prod.yml config --quiet
+
+# Manual API smoke (with API running on :4000)
+# 1. Register/login customer; capture accessToken.
+# 2. GET /api/v1/catalog/services (public)
+# 3. GET /api/v1/geo/search?q=MG%20Road&limit=3 (auth)
+# 4. POST /api/v1/pricing/quote with pickup/dropoff + serviceType + weightKg (auth customer)
+# 5. POST /api/v1/orders with coordinates, recipient, parcel, serviceType, quoteId (auth customer)
+# 6. Repeat step 5 with same quoteId -> expect 409 QUOTE_ALREADY_USED.
+# Customer UI: http://localhost:5173 -> sign in -> Create order -> search pickup/dropoff ->
+# pick vehicle -> observe upfront fare -> fill recipient/parcel -> Create order.
+```
+
+Actual Phase 1 verification in this workspace:
+
+- Backend: `npm test -- --runInBand` from `backend/` → **Test Suites: 10 passed, 10 total; Tests: 70 passed, 70 total** (Phase 0's 9 suites / 58 tests intact + new `pricing.test.js` 12 tests).
+- Frontend: `npm test` from `frontend/` → **Test Files 4 passed (4); Tests 19 passed (19)** (original 3 files / 13 tests intact + 6 new tests).
+- Providers: `npm run check:providers` → active `payment=mock`, `sms=mock`, `routing=haversine`, `geocoder=local`, `email=mock`, `storage=local`, `push=mock`; **7/7 passed (0 live, 7 mock/local)**.
+- Builds: customer `vite build` and driver `vite build` both succeeded (customer JS ~490.6 kB / CSS ~34.2 kB; driver JS ~481.7 kB / CSS ~34.2 kB before gzip).
+- Compose: root `docker compose config --quiet` OK and production `deploy/docker-compose.prod.yml` with `deploy/.env.production.example` OK; both include `QUOTE_TTL_SECONDS`.
+- Live API smoke against local API + local MongoDB: catalog returned `two_wheeler, three_wheeler, mini_truck, pickup_truck` (default `two_wheeler`, INR); `geo/search` used local provider; quote for MG Road → Indiranagar (two-wheeler, 1.5 kg) returned 4,806 m route / 721 s ETA / ₹72.12 total (base ₹30.00, distance ₹21.67, time ₹12.02, platform ₹5.00, GST ₹3.43); order created with route `haversine/4806m` and same ₹72.12 snapshot; replaying the quote returned HTTP 409; fetching the order confirmed the attached quote and matching pricing.
+- Live browser smoke on customer app (`http://localhost:5173`): logged in as a registered customer, opened **Book a delivery**, selected MG Road from autocomplete and Indiranagar 100 Feet Road for dropoff (coordinates auto-filled: `12.9756, 77.6068` / `12.9784, 77.6408`), saw the automatic upfront fare ₹72.12 with full breakdown and ETA 13 min, entered recipient/parcel (1.5 kg)/notes, created the order, landed on the order detail page showing **Fare summary** ₹72.12, **Two-wheeler**, route **4.8 km · 13 min**, and verified the home order card shows **Two-wheeler / ₹72.12**.
+
+### 4. Architecture (Phase 1)
+
+```mermaid
+flowchart TD
+  subgraph CustomerUI["Customer SPA"]
+    Place["PlaceSearch<br/>debounced autocomplete + GPS reverse"]
+    NewOrder["NewOrderPage<br/>vehicle cards + auto quote + fare breakdown"]
+    Detail["OrderDetail / OrderCard"]
+  end
+
+  subgraph API["Express API /api/v1"]
+    Catalog["GET /catalog/services<br/>(public)"]
+    Geo["GET /geo/search · /geo/reverse<br/>(authenticated)"]
+    QuoteRoute["POST /pricing/quote<br/>(customer only)"]
+    Orders["POST /orders<br/>(customer only)"]
+  end
+
+  subgraph Services["Domain services"]
+    Pricing["pricing.service<br/>calculateFare (integer paise)<br/>getRouteEstimate + fallback"]
+    Geocode["geocoding.service<br/>search/reverse + fallback"]
+    OrderSvc["order.service<br/>claim quote atomically<br/>or recompute fare"]
+  end
+
+  subgraph Providers["Provider adapters"]
+    Routing["routing provider<br/>haversine (local) / OSRM (live)"]
+    Geocoder["geocoder provider<br/>local dataset / Nominatim (live)"]
+  end
+
+  subgraph Data["MongoDB"]
+    QuoteModel["Quote<br/>TTL + usedAt + order ref"]
+    OrderModel["Order<br/>serviceType + route snapshot<br/>+ pricing snapshot"]
+  end
+
+  Catalog --> Pricing
+  Place --> Geo --> Geocode --> Geocoder
+  NewOrder --> Place
+  NewOrder --> QuoteRoute --> Pricing
+  Pricing --> Routing
+  Pricing --> QuoteModel
+  NewOrder --> Orders --> OrderSvc
+  OrderSvc -->|quoteId| QuoteModel
+  OrderSvc -->|no quote| Pricing
+  OrderSvc --> OrderModel
+  Detail --> OrderModel
+```
+
+### 5. Concepts explained simply, then in depth
+
+#### 5.1 Server-authoritative fares and integer paise
+
+**Simply:** The browser never tells the server the price. It sends pickup/dropoff, vehicle and optional weight; the server looks up the vehicle's rates and computes the fare. All money math uses paise (integers) so rounding stays exact.
+
+**In depth:** Rates live in one frozen catalog (`pricingCatalog.js`) with `baseFare`, `includedKm`, `perKm`, `perMinute`, `minimumFare`, `platformFee`, `capacityKg` and `gstRate`. `calculateFare()` converts each rupee rate to paise with `Math.round(value * 100)`, computes `billableMeters = max(0, distanceMeters - includedKm * 1000)`, charges `round(billableKm * perKm * 100)` and `round(durationSeconds * perMinute * 100 / 60)`, raises the subtotal to the minimum via an explicit `minimumFareAdjustment`, adds platform fee, and computes GST with `Math.round((subtotal + platformFee) * gstRate)`. The returned snapshot stores both the rates used and the resulting amounts. That makes every order auditable after a rate change and avoids floating-point cents drift. Display formatting happens only in the client (`formatCurrency`), never in the calculation. Strict Zod schemas reject extra amount fields on quote and order requests, and the backend tests cover tampered payloads; the frontend payload builders also omit any pricing fields by construction.
+
+#### 5.2 Quote lifecycle, ownership, expiry and atomic redemption
+
+**Simply:** A quote is a saved, short-lived price offer owned by one customer. When the customer places the order, the server checks it is still valid, still matches the trip and has not been used, then atomically marks it used so two simultaneous clicks cannot create two orders for one price.
+
+**In depth:** `POST /pricing/quote` persists a `Quote` document with `expiresAt = now + QUOTE_TTL_SECONDS`, the route pricing snapshot and the customer id. The client stores only `quote.id`. On `POST /orders`, `claimQuoteForOrder()` loads the quote, checks ownership with `sameId`, checks expiry/usedAt, verifies service type, weight tolerance (1 g) and both coordinate pairs (1e-5°), then executes a conditional `findOneAndUpdate` filtering `{ _id, customer, usedAt: null, expiresAt: { $gt: now } }` and setting `usedAt: now`. MongoDB's single-document atomicity means exactly one concurrent request wins; the other sees no match, re-reads the quote and returns `QUOTE_ALREADY_USED`. Failed validation/mismatch never consumes the quote. The order stores its own copy of `route` and `pricing`, so later quote changes or catalog updates do not alter it. If order creation fails before persistence, `releaseQuoteClaim()` clears `usedAt`; if order creation succeeds, `attachQuoteToOrder()` records the order reference. TTL is enforced in query logic (`expiresAt > now`), not by waiting for MongoDB's background TTL monitor; expired documents are retained for audit and can be pruned by a future maintenance job using the `expiresAt` index.
+
+#### 5.3 Routing/geocoder adapters, policy compliance and graceful fallback
+
+**Simply:** Live map services can be slow or down. The app uses local deterministic providers by default, respects each provider's rate limit and caching rules when live providers are selected, and degrades to local estimates instead of breaking checkout.
+
+**In depth:** The routing provider contract is `getRoute({from, to})`. The local haversine provider computes straight-line distance using the existing geo utility, multiplies by 1.3 to approximate road distance and divides by 24 km/h to estimate duration. The OSRM adapter goes through `requestExternal` with a User-Agent, timeout, bounded retry, per-host 1 req/sec spacing and a 60-second cache keyed by coordinate string; it uses `overview=false` because pricing only needs distance/duration. On any live provider error after retries, `pricing.service.getRouteEstimate()` catches it, logs a warning, returns the haversine route with `fallbackUsed: true`; the quote/order route snapshot therefore records exactly which provider answered. Geocoding uses the same pattern: Nominatim requires a custom User-Agent, restricts `countrycodes=in`, rate-limits to 1 req/sec, caches search queries 5 minutes and reverse lookups 24 hours; failures fall back to the bundled local places dataset. A stubbed `fetch` test verifies the Nominatim User-Agent and lowercase cache-key reuse. Because fallback is explicit, the UI can honestly label an estimate as "Offline route estimate" instead of silently presenting stale/live data as live.
+
+#### 5.4 Address autocomplete and coordinates as first-class input
+
+**Simply:** Users type a landmark, pick a suggestion, and the app stores the suggestion's latitude/longitude. The server then prices real coordinates instead of trusting a typed address or client-computed distance.
+
+**In depth:** `PlaceSearch` debounces input 250 ms, calls the authenticated `/geo/search` endpoint, renders loading/error/empty states, and only calls `onChange` with `{address, lat, lng}` when an option is selected. Editing the text clears coordinates immediately so the form cannot silently price an old pin under new text. "Use my location" calls `navigator.geolocation`, then reverse-geocodes for a readable address while keeping the device's actual GPS coordinates for routing (falling back to coordinate text if reverse geocoding fails). Endpoints are authenticated for all roles so public traffic cannot exhaust third-party geocoder quota. Nominatim's usage policy is enforced in the provider adapter (not just in controllers) via the shared HTTP wrapper. Limitations: the local dataset is city-demo sized, not global; reverse geocoding to the nearest local place can be coarse; geolocation requires HTTPS or localhost and user permission.
+
+#### 5.5 Immutable snapshots and backward-compatible order creation
+
+**Simply:** Each order keeps a copy of the fare rules and route used at booking time. Orders can still be created without pre-fetching a quote, and then the server computes the price itself.
+
+**In depth:** Embedding `pricing` and `route` subdocuments (`_id: false`) avoids joins for order reads and preserves history if rates change. The alternative — joining to a catalog version table — is cleaner for analytics but heavier for this project; the snapshot includes `catalogVersion` and every rate so it is still self-describing. `POST /orders` with no `quoteId` calls `priceOrderInput()` using the same catalog/routing path; this keeps existing clients, simulator, and tests working while still preventing clients from supplying a price. Missing coordinates now return 400 because distance-based pricing cannot be computed without them. Strict schemas and populated customer/driver fields remain unchanged; ownership and role checks stay in existing middleware/services.
+
+#### 5.6 Testing pricing, external policy and races
+
+**In depth:** Pure fare math is unit-tested with exact expected paise totals (including a minimum-fare case, a longer two-wheeler trip and a mini-truck trip) and error cases. Integration tests use real MongoDB and Supertest to exercise quote ownership, tampering, expiry, mismatch, replay and a true concurrent `Promise.all` redemption race; the atomic conditional update is what makes that race deterministic. Provider fallback is tested by injecting failing adapters into `getRouteEstimate` and `searchPlaces`; Nominatim policy/cache is tested with a stubbed `global.fetch` and `clearExternalHttpCache()`, avoiding network calls. Frontend tests cover pure helpers only; live browser smoke verifies the actual React flow end-to-end.
+
+### 6. How to test Phase 1 (checklist)
+
+- [x] Backend tests: **10 suites / 70 tests** pass (existing 9/58 unchanged + new `pricing.test.js` 12 tests).
+- [x] Frontend tests: **4 files / 19 tests** pass (existing 3/13 unchanged + new 6 tests).
+- [x] `npm run check:providers` → 7/7 default mock/local providers pass.
+- [x] Frontend production builds for customer and driver succeed.
+- [x] `docker compose config --quiet` passes for root Compose; `deploy/docker-compose.prod.yml` validates with `deploy/.env.production.example`.
+- [x] Live API smoke: 4-service catalog, local geocoding, quote creation, order creation with quote, replay returns 409, order retains pricing/quote.
+- [x] Live browser smoke: autocomplete selection, auto quote ₹72.12, vehicle/fare breakdown, order creation, detail fare summary, and order-card fare display.
+
+### 7. Interview questions and sample answers (Phase 1)
+
+**Q1. Why keep the quote on the server instead of just recalculating at order time?**
+
+**Sample answer:** "I do both, for different reasons. The quote gives the customer a firm upfront price for 15 minutes, so the number they saw is the number they are charged if the trip details match. Storing the quote also gives us a server-side snapshot and a single-use token that makes replay and race handling explicit. If a client posts an order without a quote, the server still recomputes the fare from the catalog and routing provider, so a client can never supply a price. On redemption I compare the quote's vehicle, weight and coordinates against the order; if anything changed, I return 409 `QUOTE_MISMATCH` and ask for a fresh estimate. The trade-off is that very long booking sessions can see an expired quote and need a retry, which the UI handles by refreshing the estimate."
+
+**Q2. How do you prevent a customer from reusing a quote or racing two orders with one quote?**
+
+**Sample answer:** "The quote document has `usedAt` and `expiresAt`. Redemption uses a single conditional `findOneAndUpdate` filtered on `_id`, owner, `usedAt: null`, and `expiresAt > now`, setting `usedAt: now`. MongoDB guarantees single-document atomicity, so two concurrent requests cannot both match. The loser receives no document and maps that to `QUOTE_ALREADY_USED` after re-reading the quote. If order persistence fails before creating the document, I best-effort clear `usedAt`; after success the quote is linked to the order. A Jest test fires two order requests with the same quote via `Promise.all` and asserts one 201 and one 409."
+
+**Q3. Why calculate fares in paise instead of floating-point rupees?**
+
+**Sample answer:** "Money in IEEE-754 floats produces rounding surprises such as 0.1 + 0.2 not equalling 0.3. I convert each catalog rate to integer paise, do additions and rounding on integers, and only divide by 100 at the boundary for the snapshot/response. GST is rounded once at the end with `Math.round`. The pricing snapshot stores the rupee rates for readability and the computed amounts, and tests pin exact totals such as ₹72.12 for the MG Road → Indiranagar route."
+
+**Q4. How do the routing and geocoding providers avoid becoming hard dependencies or policy violations?**
+
+**Sample answer:** "The services depend on provider contracts, not concrete vendors. Local haversine and a bundled places dataset work with zero network. Live OSRM/Nominatim adapters go through the shared external HTTP wrapper with timeouts, bounded retries, per-host 1 req/sec spacing and TTL caches; Nominatim also requires a descriptive User-Agent and caches searches for 5 minutes and reverse lookups for 24 hours. If a live call fails, the service falls back to the local implementation and marks `fallbackUsed=true`, so checkout continues. Authenticated geocoding endpoints keep anonymous traffic from consuming third-party quota. The limitation is that I verified the live adapters with stubs and pings, not with real keys in this workspace."
+
+**Q5. How does the frontend avoid sending or trusting a price?**
+
+**Sample answer:** "The quote payload builder only includes coordinates, service type and optional weight, and the order payload builder only includes quote id and order fields; neither has a total/pricing path. On the server, Zod `.strict()` schemas reject extra keys like `total`, and the service computes pricing itself. Tests send a tampered `total` to both endpoints and expect 400. The UI treats the server's quote response as the only source for the displayed breakdown."
+
+**Q6. Why snapshot the rates on the order instead of joining to the current catalog?**
+
+**Sample answer:** "Fares are quotes at booking time. If the catalog changes next month, an old order must still explain and charge the rates that applied when it was placed. Embedding a small immutable pricing snapshot with catalog version and every rate is cheap and makes order reads a single document; the downside is duplicated rate data across orders, which is acceptable at this scale and useful for audit."
+
+**Q7. What are the edge cases in the booking UI quote flow?**
+
+**Sample answer:** "Typing a new address immediately clears coordinates so old coordinates are never priced with new text. Quote requests are debounced and cancelled when inputs change; service cards are disabled when weight exceeds capacity. The quote can expire while the form is being filled, so a 409 `QUOTE_EXPIRED`/`QUOTE_MISMATCH` triggers a fresh quote and an inline error. Native form validation handles missing fields, while submit also validates coordinates and quote presence. The map and autocomplete degrade gracefully if geolocation permission is denied or the geocoder is unavailable."
+
+### 8. Trade-offs and "why I chose X over Y" (Phase 1)
+
+| Decision | Chose | Alternative | Why | What I give up |
+|---|---|---|---|---|
+| Fare authority | Persist server quote + snapshot; also price directly if no quote | Accept client fare or recompute every time from current catalog | Upfront firm price, auditability, replay protection | Quote model, TTL and cleanup; UI handles expiry |
+| Money representation | Integer paise internal, rupee fields in snapshot | Floating-point rupees | Exact rounding and testable arithmetic | Small conversion code at boundaries |
+| Quote redemption | Single-document atomic conditional update | Transaction or in-memory lock | Works without replica-set transactions; simple and race-safe | Orphan quote expiry docs remain until cleanup job |
+| Quote mismatch policy | Reject service/weight/coordinate changes with 409 | Auto-reprice silently on submit | Prevents charging a price the user did not confirm | One extra tap to get a fresh estimate |
+| Routing default | Local haversine (1.3× distance, 24 km/h) | Require OSRM/live maps | Zero credentials, deterministic tests/demo | Less realistic ETA/traffic than live roads |
+| Live fallback | Catch provider failure, use local route/places, set fallback flag | Fail request with 502 | Booking stays usable during outages | Users may see approximate ETA/addresses during outage |
+| Geocoding access | Auth for any signed-in role | Public geocoding endpoint | Protects third-party quota, avoids public abuse | Login required before address search |
+| Coordinates input | Suggest/select + current location reverse geocode | Free-text addresses + client geocoding | Server prices real coordinates, less ambiguity | User must pick a suggestion; local data coverage limited |
+| Order compatibility | Coordinates required; direct no-quote pricing supported | Require quote for every order | Simulator/existing tests/old clients keep working | Direct orders may use a route estimate different from a prior screen quote |
+| Vehicle catalog | Code constants (`pricingCatalog.js`) | Admin-editable database catalog | Fast, versioned, type-safe, zero setup | Rate changes require deploy (admin editing is later work) |
+
+### 9. Failure modes and operational notes (Phase 1)
+
+- **Quote expired while booking:** API returns 409 `QUOTE_EXPIRED`; UI refreshes the quote and shows the message. Increase `QUOTE_TTL_SECONDS` only within the 30–3600 second schema range if needed; this is a deliberate freshness guard.
+- **Quote reused or raced:** 409 `QUOTE_ALREADY_USED`; ensure the UI disables submit while `busy`. Failed order persistence releases the claim best-effort.
+- **Quote mismatch:** 409 `QUOTE_MISMATCH` when vehicle, weight or pickup/dropoff coordinates differ from the quote. Request a fresh quote; do not try to "fix" the price client-side.
+- **Client sends `total`/`pricing`:** 400 `VALIDATION_ERROR` from strict Zod. Remove client price fields; the server never accepts them.
+- **Unknown/overweight vehicle:** 400 `INVALID_SERVICE_TYPE` or `PARCEL_TOO_HEAVY` with allowed service types or capacity in error details; UI disables cards that cannot carry the entered weight.
+- **Missing coordinates:** 400 validation error; both pickup and dropoff now require lat/lng.
+- **OSRM live outage:** After timeout/retries the service falls back to haversine and marks `route.fallbackUsed=true`; quotes still succeed with approximate distance/ETA.
+- **Nominatim outage/missing UA:** Missing `NOMINATIM_USER_AGENT` fails env validation when `GEOCODER_PROVIDER=nominatim`. Live failures fall back to the local places dataset; check logs for `[geocoder]` warnings and `npm run check:providers`.
+- **Geocoding returns no places / geolocation denied:** UI shows inline empty/error states; user can keep typing a landmark; "Use my location" error is shown in the suggestion panel.
+- **Expired Quote documents accumulate:** TTL is enforced on read via expiry checks and `expiresAt` index; add a scheduled cleanup (`deleteMany({ expiresAt: { $lt: now } })`) if volume matters.
+- **Legacy orders without pricing snapshot:** UI conditionally renders vehicle/fare/route only when present; old documents remain readable.
+- **Real provider pings not exercised:** `check:providers` in this workspace used default mock/local providers. Configure real OSRM/Nominatim and run `npm run check:providers` before relying on them; keep `NOMINATIM_USER_AGENT` descriptive and contactable.
+
+### 10. Phase 1 checklist
+
+- [x] Code-based INR vehicle catalog with four vehicle types, capacity and transparent rates; public `GET /api/v1/catalog/services`.
+- [x] Pure integer-paise fare calculation with base, included km, distance/time charges, minimum-fare adjustment, platform fee and GST; immutable pricing/route snapshots.
+- [x] Single-use, expiring, customer-owned quotes with strict Zod validation, atomic redemption, mismatch/expiry/ownership errors and race test.
+- [x] Orders store authoritative `serviceType`, `route`, `pricing`, optional `quote`; direct pricing fallback; client price fields rejected; coordinates required.
+- [x] Routing and geocoding domain adapters with local defaults, live policy/caching, fallback behavior and authenticated geo endpoints.
+- [x] `QUOTE_TTL_SECONDS` added to env schema, backend `.env.example`, root Compose, production Compose, production env example and test env.
+- [x] Customer booking UI redesigned with autocomplete/current location, vehicle cards, auto quotes and fare breakdown; fare/vehicle/route shown on customer and driver order views.
+- [x] Backend 10 suites / 70 tests, frontend 4 files / 19 tests, both builds, Compose validation, provider check, and live API + browser smoke completed.

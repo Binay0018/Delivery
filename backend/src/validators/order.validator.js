@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ALL_ORDER_STATUSES, ORDER_STATUS } from '../constants/orderStatus.js';
+import { MAX_SERVICE_CAPACITY_KG, SERVICE_TYPE_IDS } from '../constants/pricingCatalog.js';
 
 const objectIdSchema = (fieldLabel) =>
   z.string().regex(/^[0-9a-fA-F]{24}$/, `Invalid ${fieldLabel} id`);
@@ -14,19 +15,13 @@ const addressSchema = z
     lat: z
       .number({ error: 'Latitude must be a number' })
       .min(-90, 'Latitude must be between -90 and 90')
-      .max(90, 'Latitude must be between -90 and 90')
-      .optional(),
+      .max(90, 'Latitude must be between -90 and 90'),
     lng: z
       .number({ error: 'Longitude must be a number' })
       .min(-180, 'Longitude must be between -180 and 180')
-      .max(180, 'Longitude must be between -180 and 180')
-      .optional(),
+      .max(180, 'Longitude must be between -180 and 180'),
   })
-  .strict()
-  .refine((value) => (value.lat === undefined) === (value.lng === undefined), {
-    message: 'lat and lng must be provided together',
-    path: ['lng'],
-  });
+  .strict();
 
 export const createOrderSchema = z
   .object({
@@ -57,10 +52,12 @@ export const createOrderSchema = z
         weightKg: z
           .number({ error: 'Weight must be a number' })
           .positive('Weight must be greater than 0')
-          .max(1000, 'Weight must be at most 1000 kg')
+          .max(MAX_SERVICE_CAPACITY_KG, `Weight must be at most ${MAX_SERVICE_CAPACITY_KG} kg`)
           .optional(),
       })
       .strict(),
+    serviceType: z.enum(SERVICE_TYPE_IDS).optional(),
+    quoteId: objectIdSchema('quote').optional(),
     notes: z
       .string()
       .trim()

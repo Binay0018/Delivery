@@ -12,6 +12,12 @@ import { User } from '../models/user.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import { idOf, sameId } from '../utils/ids.js';
 import { deleteKey, getJson, setJson } from './cache.service.js';
+import {
+  attachQuoteToOrder,
+  claimQuoteForOrder,
+  priceOrderInput,
+  releaseQuoteClaim,
+} from './pricing.service.js';
 
 const ORDER_POPULATE = [
   { path: 'customer', select: 'name email role' },
@@ -94,33 +100,78 @@ export async function createOrder({ customerId, input }) {
     note: 'Order created',
   };
 
-  for (let attempt = 1; attempt <= ORDER_NUMBER_ATTEMPTS; attempt += 1) {
-    try {
-      const order = await Order.create({
-        orderNumber: generateOrderNumber(now),
-        customer: customerId,
-        status: ORDER_STATUS.PENDING,
-        pickup: input.pickup,
-        dropoff: input.dropoff,
-        recipient: input.recipient,
-        parcel: input.parcel,
-        notes: input.notes ?? null,
-        statusHistory: [creationEntry],
-      });
+  let claimedQuote = null;
+  let serviceType;
+  let route;
+  let pricing;
 
-      await order.populate(ORDER_POPULATE);
-      emitOrderUpdated('created', order, customerId);
-      return order;
-    } catch (error) {
-      // A random order number collided with an existing one: retry with a new suffix.
-      if (error?.code === 11000 && attempt < ORDER_NUMBER_ATTEMPTS) {
-        continue;
-      }
-      throw error;
-    }
+  if (input.quoteId) {
+    claimedQuote = await claimQuoteForOrder({
+      quoteId: input.quoteId,
+      customerId,
+      input,
+      now,
+    });
+    serviceType = claimedQuote.serviceType;
+    route = claimedQuote.route;
+    pricing = claimedQuote.pricing;
+  } else {
+    const priced = await priceOrderInput({
+      pickup: input.pickup,
+      dropoff: input.dropoff,
+      serviceType: input.serviceType,
+      weightKg: input.parcel.weightKg ?? null,
+    });
+    serviceType = priced.serviceType;
+    route = priced.route;
+    pricing = priced.pricing;
   }
 
-  throw new Error('Could not generate a unique order number');
+  let orderCreated = false;
+
+  try {
+    for (let attempt = 1; attempt <= ORDER_NUMBER_ATTEMPTS; attempt += 1) {
+      try {
+        const order = await Order.create({
+          orderNumber: generateOrderNumber(now),
+          customer: customerId,
+          status: ORDER_STATUS.PENDING,
+          pickup: input.pickup,
+          dropoff: input.dropoff,
+          recipient: input.recipient,
+          parcel: input.parcel,
+          serviceType,
+          route,
+          pricing,
+          quote: claimedQuote?.quoteId ?? null,
+          notes: input.notes ?? null,
+          statusHistory: [creationEntry],
+        });
+        orderCreated = true;
+
+        if (claimedQuote) {
+          await attachQuoteToOrder(claimedQuote.quoteId, order._id).catch(() => {});
+        }
+
+        await order.populate(ORDER_POPULATE);
+        emitOrderUpdated('created', order, customerId);
+        return order;
+      } catch (error) {
+        // A random order number collided with an existing one: retry with a new suffix.
+        if (error?.code === 11000 && attempt < ORDER_NUMBER_ATTEMPTS) {
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    throw new Error('Could not generate a unique order number');
+  } catch (error) {
+    if (claimedQuote && !orderCreated) {
+      await releaseQuoteClaim(claimedQuote.quoteId).catch(() => {});
+    }
+    throw error;
+  }
 }
 
 export async function listOrders({ user, filters }) {

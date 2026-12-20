@@ -1,0 +1,84 @@
+/**
+ * Server-authoritative service catalog and fare rates for Indian city deliveries.
+ *
+ * All amounts are in Indian rupees (INR) as displayed to users. Pricing code
+ * converts each rate to integer paise before arithmetic so money is never
+ * calculated with floating point rounding drift.
+ *
+ * Phase 1 keeps the catalog in code so every deployment is deterministic and
+ * works without any external credentials. A future admin catalog editor can
+ * replace this module while preserving the same `pricing` snapshot shape on
+ * quotes and orders.
+ */
+export const CURRENCY = 'INR';
+export const CATALOG_VERSION = 'phase1-2026-01';
+export const DEFAULT_SERVICE_TYPE = 'two_wheeler';
+
+export const SERVICE_CATALOG = Object.freeze([
+  Object.freeze({
+    id: 'two_wheeler',
+    name: 'Two-wheeler',
+    description: 'Quick bike delivery for documents, food and small parcels.',
+    capacityKg: 20,
+    baseFare: 30,
+    includedKm: 3,
+    perKm: 12,
+    perMinute: 1,
+    minimumFare: 45,
+    platformFee: 5,
+    gstRate: 0.05,
+  }),
+  Object.freeze({
+    id: 'three_wheeler',
+    name: 'Three-wheeler',
+    description: 'Auto goods carrier for medium parcels and small moves.',
+    capacityKg: 500,
+    baseFare: 90,
+    includedKm: 3,
+    perKm: 22,
+    perMinute: 1.5,
+    minimumFare: 120,
+    platformFee: 10,
+    gstRate: 0.05,
+  }),
+  Object.freeze({
+    id: 'mini_truck',
+    name: 'Mini truck',
+    description: 'Tata Ace-style mini truck for furniture and bulk boxes.',
+    capacityKg: 750,
+    baseFare: 180,
+    includedKm: 5,
+    perKm: 28,
+    perMinute: 2,
+    minimumFare: 250,
+    platformFee: 15,
+    gstRate: 0.05,
+  }),
+  Object.freeze({
+    id: 'pickup_truck',
+    name: 'Pickup truck',
+    description: 'Large pickup for heavier commercial loads up to 1,500 kg.',
+    capacityKg: 1500,
+    baseFare: 300,
+    includedKm: 5,
+    perKm: 38,
+    perMinute: 2.5,
+    minimumFare: 420,
+    platformFee: 20,
+    gstRate: 0.05,
+  }),
+]);
+
+export const SERVICE_TYPE_IDS = Object.freeze(SERVICE_CATALOG.map((service) => service.id));
+
+export const MAX_SERVICE_CAPACITY_KG = Math.max(
+  ...SERVICE_CATALOG.map((service) => service.capacityKg),
+);
+
+export function findServiceDefinition(serviceType) {
+  return SERVICE_CATALOG.find((service) => service.id === serviceType) ?? null;
+}
+
+export function listServiceDefinitions() {
+  return SERVICE_CATALOG;
+}
