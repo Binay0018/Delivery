@@ -17,6 +17,7 @@ router.use('/auth', authRoutes);
 router.use('/catalog', catalogRoutes);
 router.use('/geo', geoRoutes);
 router.use('/pricing', pricingRoutes);
+router.use('/fares', pricingRoutes);
 router.use('/admin', adminRoutes);
 router.use('/drivers', driverRoutes);
 router.use('/orders', orderRoutes);

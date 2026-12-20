@@ -4011,3 +4011,39 @@ pm run seed:demo (idempotent) creating admin/customer/5 approved online drivers/
 
 Known limits (scope):
 - Full admin tables/charts/live-map/issues/refunds/pricing UI and some requested admin endpoints/devops wiring (CI/CD/deploy.sh/admin compose/Caddy) were not fully completed in this run; admin app is a buildable role-guarded foundation.
+
+## Step B1 - Admin Backend (admin API foundation)
+
+### What was added
+- Admin-only, Zod/manual-validated paginated endpoints returning \{ success, data, meta }\:
+  - \GET /admin/orders\ filters: \status, from, to, vehicleType, driverId, customerId, search\ (order number or recipient phone; regex-escaped). Newest first. Meta includes \	otal\, \	otalPages\.
+  - \GET /admin/orders/:id\ detail: order (populated customer/driver) + payments, offers grouped by attempt, issues, ledger entries, rating.
+  - \GET /admin/drivers\ filters: \pprovalStatus, online, vehicleType, search\ (name/email). \GET /admin/drivers/:id\ returns profile + doc metadata + rating + wallet balance.
+  - \PATCH /admin/drivers/:id/approval\ requires \eason\ when rejected; preserves profile-completeness check on approval; writes \dmin_audit_logs\ entry (\who/when/before/after/reason\) and sends driver notification.
+  - \GET /admin/payments\ (status/from/to) with order/customer summary. \GET /admin/payouts\ (status) reads ledger payout entries. Existing refund/mark-paid endpoints remain mounted.
+  - \GET /admin/vehicle-types\, \PATCH /admin/vehicle-types/:key\ (non-negative numeric validation, \capacityKg>0\) persists override in \ehicle_type_configs\, applies in-memory override immediately, invalidates fare cache, writes audit log.
+  - \GET /admin/audit-logs\ paginated.
+  - \GET /admin/analytics/summary?from&to\ (default 14 days, capped 90 days) aggregation pipelines: ordersPerDay, revenuePerDay (paid/partially_refunded, rupees+paise), averageDeliveryMinutes, acceptanceRate, cancellationRate, activeDriversNow, ordersToday, revenueToday, openIssues.
+  - \GET /admin/live\ (online approved drivers + active orders, limit 200 each).
+  - \GET /admin/outbox\ paginated mock outbox (filter by channel/type).
+
+### Data/audit design
+- \AdminAuditLog\ model records admin action, entity, before/after snapshot, reason, timestamps.
+- \VehicleTypeConfig\ stores fare overrides; \pricingCatalog\ merges overrides in-memory so pricing/quote/estimate uses new rates immediately.
+- Added order indexes for admin filters (\createdAt\, status+createdAt, driver/customer/serviceType+createdAt) to support list/analytics queries.
+
+### RBAC / validation
+- All endpoints behind \uthenticate + authorize(admin)\; anonymous => 401, customer/driver => 403.
+- Pagination clamped (page>=1, limit 1..100).
+- Strict unknown-field rejection on driver approval and vehicle-type patch; numeric/range validation on fare config.
+
+### Live check (seeded local DB)
+- \seed:demo\ + admin login + endpoint calls: orders/payments/drivers/vehicle-types/audit/outbox/live/analytics all 200 with expected keys/meta.
+- Analytics summary (seeded): ordersToday=1, revenueToday=600, openIssues=1, activeDriversNow=5, cancellationRate=0, ordersPerDayCount=5, revenuePerDayCount=1.
+- Vehicle-type patch \	wo_wheeler.baseFare=55\ -> \/api/v1/pricing/quote\ returned \aseFare=55\ immediately.
+- Order detail returned payments/offers/issues/ledger/rating keys (counts 1/0/1/1).
+
+### Known limits
+- Admin list endpoints use manual validation/clamping (not full Zod schemas on every query param) but enforce admin RBAC, max limit 100, and strict body checks on mutating endpoints.
+- Vehicle-type overrides are merged in-memory and persisted in DB; a fresh process should load overrides on startup (in-memory merge currently applied on update path).
+- No admin UI/compose/Caddy/CI wiring in this step (backend only).

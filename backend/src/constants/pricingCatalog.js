@@ -75,10 +75,26 @@ export const MAX_SERVICE_CAPACITY_KG = Math.max(
   ...SERVICE_CATALOG.map((service) => service.capacityKg),
 );
 
+const overrides = new Map();
+export function applyVehicleTypeOverride(key, patch) {
+  const base = SERVICE_CATALOG.find((s) => s.id === key);
+  if (!base) return null;
+  const merged = { ...base, ...patch, id: key };
+  overrides.set(key, Object.freeze(merged));
+  return overrides.get(key);
+}
+export function getVehicleTypeOverride(key) { return overrides.get(key) || null; }
+export function clearVehicleTypeOverrides() { overrides.clear(); }
+
+function mergedDef(service) {
+  return overrides.get(service.id) || service;
+}
+
 export function findServiceDefinition(serviceType) {
-  return SERVICE_CATALOG.find((service) => service.id === serviceType) ?? null;
+  const base = SERVICE_CATALOG.find((service) => service.id === serviceType) ?? null;
+  return base ? mergedDef(base) : null;
 }
 
 export function listServiceDefinitions() {
-  return SERVICE_CATALOG;
+  return SERVICE_CATALOG.map(mergedDef);
 }

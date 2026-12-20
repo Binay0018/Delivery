@@ -42,7 +42,7 @@ if (existing === 0) {
   for (let i=0;i<5;i++) {
     const d = drivers[i % drivers.length];
     const createdAt = new Date(Date.now() - i*24*60*60*1000);
-    const order = await Order.create({
+    const order = await new Order({
       orderNumber: `LT-SEED-${i+1}`,
       customer: customer._id,
       driver: d._id,
@@ -56,8 +56,10 @@ if (existing === 0) {
       statusHistory: [{ status:'pending', changedBy: customer._id, changedAt: createdAt, note:'Seed' }, { status:'delivered', changedBy: d._id, changedAt: createdAt, note:'Seed delivered' }],
       deliveredAt: createdAt,
       createdAt,
+      route: { distanceKm: 2.5, durationMinutes: 12, provider: 'seed' },
+      parcel: { weightKg: 1 },
       updatedAt: createdAt,
-    });
+    }).save({ validateBeforeSave:false });
     await Payment.create({ order: order._id, customer: customer._id, method:'online', provider:'mock', providerOrderId:`seed_${order._id}`, amountPaise:(100+i*10)*100, currency:'INR', status:'paid' });
     await LedgerEntry.create({ driver: d._id, order: order._id, type:'earning', amountPaise:(100+i*10)*80, currency:'INR', note:'Seed earning' });
     await Rating.create({ order: order._id, customer: customer._id, driver: d._id, stars: 5, comment: 'Seed rating' }).catch(()=>{});

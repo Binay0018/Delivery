@@ -247,6 +247,20 @@ export async function priceOrderInput({
 /**
  * Create a short-lived, customer-owned fare quote.
  */
+export async function estimateFare(input, { routingProvider = null, logger = console } = {}) {
+  const pickup = normalizePlace(input.pickup);
+  const dropoff = normalizePlace(input.dropoff);
+  const priced = await buildPricedRoute({
+    pickup,
+    dropoff,
+    serviceType: input.serviceType,
+    weightKg: input.weightKg ?? null,
+    routingProvider,
+    logger,
+  });
+  return { pricing: priced.pricing, serviceType: priced.serviceType };
+}
+
 export async function createQuote({ customerId, input, routingProvider = null, logger = console }) {
   const pickup = normalizePlace(input.pickup);
   const dropoff = normalizePlace(input.dropoff);
@@ -396,4 +410,14 @@ export async function releaseQuoteClaim(quoteId) {
 export async function attachQuoteToOrder(quoteId, orderId) {
   if (!quoteId) return;
   await Quote.updateOne({ _id: quoteId }, { $set: { order: orderId } });
+}
+
+
+export async function invalidateFareCache() {
+  // Pricing catalog is in-memory merged; fare quotes are stored in DB.
+  // Clear any cached catalog/estimate keys if present.
+  try {
+    const { deleteByPrefix } = await import('./cache.service.js');
+    if (typeof deleteByPrefix === 'function') await deleteByPrefix('fare:');
+  } catch {}
 }

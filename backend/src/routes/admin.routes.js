@@ -10,6 +10,7 @@ import {
   updateUserRole,
 } from '../controllers/admin.controller.js';
 import { listDriverLocations } from '../controllers/location.controller.js';
+import { adminListOrders, adminGetOrder, adminListDrivers, adminGetDriver, adminApproveDriver, adminListPayments, adminListPayouts, adminListVehicleTypes, adminUpdateVehicleType, adminListAuditLogs, adminAnalyticsSummary, adminLive, adminOutbox } from '../controllers/adminApi.controller.js';
 import { overrideOrderOtp, markPayoutPaid, refundPaymentById, listIssues, resolveIssue } from '../controllers/phase3.controller.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
@@ -43,12 +44,12 @@ router.patch(
 );
 
 // Driver onboarding approval queue and private document review.
-router.get('/drivers', validate({ query: listDriversQuerySchema }), listDrivers);
+router.get('/drivers', adminListDrivers);
 
 router.patch(
   '/drivers/:driverId/approval',
-  validate({ params: driverIdParamsSchema, body: driverApprovalSchema }),
-  reviewDriver,
+  validate({ params: driverIdParamsSchema }),
+  adminApproveDriver,
 );
 
 router.get(
@@ -104,5 +105,17 @@ router.post(
 
 router.get('/issues', listIssues);
 router.patch('/issues/:issueId', validate({ params: z.object({ issueId: z.string().regex(/^[0-9a-fA-F]{24}$/) }).strict() }), resolveIssue);
+
+router.get('/orders', adminListOrders);
+router.get('/orders/:orderId', validate({ params: orderIdParamsSchema }), adminGetOrder);
+router.get('/drivers/:driverId', validate({ params: driverIdParamsSchema }), adminGetDriver);
+router.get('/payments', adminListPayments);
+router.get('/payouts', adminListPayouts);
+router.get('/vehicle-types', adminListVehicleTypes);
+router.patch('/vehicle-types/:key', adminUpdateVehicleType);
+router.get('/audit-logs', adminListAuditLogs);
+router.get('/analytics/summary', adminAnalyticsSummary);
+router.get('/live', adminLive);
+router.get('/outbox', adminOutbox);
 
 export default router;

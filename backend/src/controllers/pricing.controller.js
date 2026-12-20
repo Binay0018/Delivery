@@ -1,4 +1,4 @@
-import { createQuote as createQuoteService } from '../services/pricing.service.js';
+import { createQuote as createQuoteService, estimateFare as estimateFareService } from '../services/pricing.service.js';
 
 export async function createQuote(req, res) {
   const quote = await createQuoteService({
@@ -10,4 +10,10 @@ export async function createQuote(req, res) {
     success: true,
     data: { quote },
   });
+}
+
+
+export async function estimateFare(req, res) {
+  const result = await estimateFareService(req.validated.body);
+  return res.status(200).json({ success: true, data: result });
 }
