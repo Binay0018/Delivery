@@ -49,7 +49,10 @@ export function ConfirmDialog({ open, title, message, confirmLabel='Confirm', to
 
 export function Toasts({ toasts }) {
   return <div style={{position:'fixed',top:16,right:16,display:'flex',flexDirection:'column',gap:8,zIndex:2000}}>
-    {toasts.map(t => <div key={t.id} style={{padding:'10px 14px',borderRadius:10,color:'#fff',minWidth:260,boxShadow:'0 8px 24px rgba(0,0,0,.15)',background:t.tone==='error'?'#DC2626':t.tone==='warn'?'#D97706':'#16A34A'}}>{t.message}</div>)}
+    {toasts.map(t => <div key={t.id} style={{padding:'10px 14px',borderRadius:10,color:'#fff',minWidth:260,boxShadow:'0 8px 24px rgba(0,0,0,.15)',background:t.tone==='error'?'#DC2626':t.tone==='warn'?'#D97706':'#16A34A'}}>
+      <div>{t.message}</div>
+      {t.link && <a href={t.link.href} style={{color:'#fff',fontWeight:700,textDecoration:'underline',display:'inline-block',marginTop:4}}>{t.link.label}</a>}
+    </div>)}
   </div>;
 }
 

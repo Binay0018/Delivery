@@ -10,8 +10,9 @@ import DashboardPage from './pages/DashboardPage.jsx';
 import DriversPage from './pages/DriversPage.jsx';
 import OrdersPage from './pages/OrdersPage.jsx';
 import OrderDetailPage from './pages/OrderDetailPage.jsx';
+import LiveMapPage from './pages/LiveMapPage.jsx';
 import IssuesPage from './pages/IssuesPage.jsx';
-import LivePage from './pages/LivePage.jsx';
+
 import PaymentsPage from './pages/PaymentsPage.jsx';
 import PricingPage from './pages/PricingPage.jsx';
 import OutboxPage from './pages/OutboxPage.jsx';
@@ -21,10 +22,10 @@ export function useToast() { return useContext(ToastCtx); }
 
 function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
-  const push = useCallback((message, tone='success') => {
+  const push = useCallback((message, tone='success', link=null) => {
     const id = Date.now() + Math.random();
-    setToasts(t => [...t, { id, message, tone }]);
-    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 3200);
+    setToasts(t => [...t, { id, message, tone, link }]);
+    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 4000);
   }, []);
   return <ToastCtx.Provider value={{ push }}><Toasts toasts={toasts} />{children}</ToastCtx.Provider>;
 }
@@ -61,7 +62,8 @@ function AuthedApp() {
             <Route path="/orders" element={<OrdersPage />} />
             <Route path="/orders/:id" element={<OrderDetailPage />} />
             <Route path="/issues" element={<IssuesPage onChanged={refreshIssues} />} />
-            <Route path="/live" element={<LivePage />} />
+            <Route path="/live" element={<LiveMapPage />} />
+            <Route path="/map" element={<LiveMapPage />} />
             <Route path="/payments" element={<PaymentsPage />} />
             <Route path="/pricing" element={<PricingPage />} />
             <Route path="/outbox" element={<OutboxPage />} />
