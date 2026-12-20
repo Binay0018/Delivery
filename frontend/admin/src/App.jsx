@@ -32,13 +32,20 @@ function ToastProvider({ children }) {
 function AuthedApp() {
   const { user, isLoading } = useAuth();
   const [pendingDrivers, setPendingDrivers] = useState(0);
+  const [openIssues, setOpenIssues] = useState(0);
   const refreshPending = useCallback(async () => {
     try {
       const res = await api.get('/api/v1/admin/drivers?approvalStatus=pending&limit=1&page=1');
       setPendingDrivers(res.data?.meta?.total ?? 0);
     } catch { /* ignore badge */ }
   }, []);
-  useEffect(() => { if (user?.role === 'admin') refreshPending(); }, [user, refreshPending]);
+  const refreshIssues = useCallback(async () => {
+    try {
+      const res = await api.get('/api/v1/admin/issues?status=open&page=1&limit=1');
+      setOpenIssues(res.data?.data?.total ?? res.data?.meta?.total ?? (res.data?.data?.issues?.length ?? 0));
+    } catch { /* ignore badge */ }
+  }, []);
+  useEffect(() => { if (user?.role === 'admin') { refreshPending(); refreshIssues(); } }, [user, refreshPending, refreshIssues]);
 
   if (isLoading) return <div style={{padding:24,fontFamily:'system-ui'}}>Loading...</div>;
   if (!user) return <AuthPage title="BhejoDost Admin" subtitle="Admin sign in" allowRegister={false} />;
@@ -48,12 +55,12 @@ function AuthedApp() {
     <ToastProvider>
       <BrowserRouter>
         <Routes>
-          <Route element={<Layout pendingDrivers={pendingDrivers} />}>
+          <Route element={<Layout pendingDrivers={pendingDrivers} openIssues={openIssues} />}>
             <Route path="/" element={<DashboardPage pendingDrivers={pendingDrivers} />} />
             <Route path="/drivers" element={<DriversPage onChanged={refreshPending} />} />
             <Route path="/orders" element={<OrdersPage />} />
             <Route path="/orders/:id" element={<OrderDetailPage />} />
-            <Route path="/issues" element={<IssuesPage />} />
+            <Route path="/issues" element={<IssuesPage onChanged={refreshIssues} />} />
             <Route path="/live" element={<LivePage />} />
             <Route path="/payments" element={<PaymentsPage />} />
             <Route path="/pricing" element={<PricingPage />} />

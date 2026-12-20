@@ -6,14 +6,14 @@ const nav = [
   { to: '/', label: 'Dashboard', icon: '?', end: true },
   { to: '/drivers', label: 'Drivers', icon: '?', badgeKey: 'pendingDrivers' },
   { to: '/orders', label: 'Orders', icon: '?' },
-  { to: '/issues', label: 'Issues', icon: '?' },
+  { to: '/issues', label: 'Issues', icon: '?', badgeKey: 'openIssues' },
   { to: '/live', label: 'Live map', icon: '?' },
   { to: '/payments', label: 'Payments', icon: '?' },
   { to: '/pricing', label: 'Pricing', icon: '=' },
   { to: '/outbox', label: 'Outbox', icon: '?' },
 ];
 
-export function Layout({ pendingDrivers = 0 }) {
+export function Layout({ pendingDrivers = 0, openIssues = 0 }) {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
@@ -38,6 +38,9 @@ export function Layout({ pendingDrivers = 0 }) {
             <span style={{flex:1}}>{item.label}</span>
             {item.badgeKey==='pendingDrivers' && pendingDrivers > 0 && (
               <span style={{minWidth:18,height:18,borderRadius:999,background:'#F97316',color:'#fff',fontSize:11,display:'inline-flex',alignItems:'center',justifyContent:'center',padding:'0 5px',fontWeight:700}}>{pendingDrivers}</span>
+            )}
+            {item.badgeKey==='openIssues' && openIssues > 0 && (
+              <span style={{minWidth:18,height:18,borderRadius:999,background:'#DC2626',color:'#fff',fontSize:11,display:'inline-flex',alignItems:'center',justifyContent:'center',padding:'0 5px',fontWeight:700}}>{openIssues}</span>
             )}
           </NavLink>
         ))}
