@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, describeApiError } from '@shared/api.js';
 import { useToast } from '../App.jsx';
 import { Badge, EmptyState, ErrorState, Modal, btnPrimary, btnSecondary, btnDanger, inputStyle, thStyle, tdStyle } from '../components/ui.jsx';
+import { isReasonValid, validateRefundAmount } from './orderActions.logic.js';
 
 const STATUS_TONE = { pending:'warning', assigned:'info', picked_up:'info', in_transit:'info', delivered:'success', cancelled:'danger', no_driver_found:'danger' };
 const money = (paise) => `?${((Number(paise)||0)/100).toFixed(2)}`;
@@ -71,7 +72,7 @@ export default function OrderDetailPage() {
 
   const doCancel = async () => {
     const reason = cancelReason.trim();
-    if (reason.length < 5) { push('Cancel reason must be at least 5 characters', 'error'); return; }
+    if (!isReasonValid(reason)) { push('Cancel reason must be at least 5 characters', 'error'); return; }
     setBusy('cancel');
     try {
       await api.post(`/api/v1/orders/${id}/cancel`, { reason });
@@ -84,7 +85,7 @@ export default function OrderDetailPage() {
 
   const doOtpOverride = async () => {
     const reason = otpReason.trim();
-    if (reason.length < 5) { push('OTP override reason must be at least 5 characters', 'error'); return; }
+    if (!isReasonValid(reason)) { push('OTP override reason must be at least 5 characters', 'error'); return; }
     setBusy('otp');
     try {
       await api.post(`/api/v1/admin/orders/${id}/otp/override`, { purpose: otpPurpose, reason });
@@ -97,10 +98,10 @@ export default function OrderDetailPage() {
 
   const doRefund = async () => {
     const reason = refundReason.trim();
-    if (reason.length < 5) { push('Refund reason must be at least 5 characters', 'error'); return; }
-    const amountPaise = Math.round(Number(refundAmount) * 100);
-    if (!Number.isInteger(amountPaise) || amountPaise <= 0) { push('Enter a valid refund amount', 'error'); return; }
-    if (amountPaise > refundablePaise) { push(`Refund cannot exceed refundable amount (${money(refundablePaise)})`, 'error'); return; }
+    if (!isReasonValid(reason)) { push('Refund reason must be at least 5 characters', 'error'); return; }
+    const amountCheck = validateRefundAmount(refundAmount, refundablePaise);
+    if (!amountCheck.ok) { push(amountCheck.message === 'Refund cannot exceed refundable amount' ? `Refund cannot exceed refundable amount (${money(refundablePaise)})` : amountCheck.message, 'error'); return; }
+    const amountPaise = amountCheck.amountPaise;
     if (!payment?._id) { push('No payment found', 'error'); return; }
     setBusy('refund');
     try {
@@ -239,7 +240,7 @@ export default function OrderDetailPage() {
       <textarea style={{...inputStyle,minHeight:100}} value={cancelReason} onChange={e=>setCancelReason(e.target.value)} placeholder="Reason (min 5 chars)..." />
       <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:12}}>
         <button style={btnSecondary} onClick={()=>setCancelOpen(false)}>Back</button>
-        <button style={btnDanger} disabled={busy==='cancel' || cancelReason.trim().length < 5} onClick={doCancel}>{busy==='cancel'?'Cancelling...':'Cancel order'}</button>
+        <button style={btnDanger} disabled={busy==='cancel' || !isReasonValid(cancelReason)} onClick={doCancel}>{busy==='cancel'?'Cancelling...':'Cancel order'}</button>
       </div>
     </Modal>
 
@@ -249,7 +250,7 @@ export default function OrderDetailPage() {
       <label style={{fontSize:12,color:'#6B7280',display:'block',marginTop:10}}>Reason<textarea style={{...inputStyle,minHeight:90}} value={otpReason} onChange={e=>setOtpReason(e.target.value)} placeholder="Reason (min 5 chars)..." /></label>
       <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:12}}>
         <button style={btnSecondary} onClick={()=>setOtpOpen(false)}>Back</button>
-        <button style={btnPrimary} disabled={busy==='otp' || otpReason.trim().length < 5} onClick={doOtpOverride}>{busy==='otp'?'Applying...':'Apply override'}</button>
+        <button style={btnPrimary} disabled={busy==='otp' || !isReasonValid(otpReason)} onClick={doOtpOverride}>{busy==='otp'?'Applying...':'Apply override'}</button>
       </div>
     </Modal>
 
@@ -259,7 +260,7 @@ export default function OrderDetailPage() {
       <label style={{fontSize:12,color:'#6B7280',display:'block',marginTop:10}}>Reason<textarea style={{...inputStyle,minHeight:90}} value={refundReason} onChange={e=>setRefundReason(e.target.value)} placeholder="Reason (min 5 chars)..." /></label>
       <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:12}}>
         <button style={btnSecondary} onClick={()=>setRefundOpen(false)}>Back</button>
-        <button style={btnDanger} disabled={busy==='refund' || refundReason.trim().length < 5} onClick={doRefund}>{busy==='refund'?'Refunding...':'Refund'}</button>
+        <button style={btnDanger} disabled={busy==='refund' || !isReasonValid(refundReason)} onClick={doRefund}>{busy==='refund'?'Refunding...':'Refund'}</button>
       </div>
     </Modal>
   </div>;

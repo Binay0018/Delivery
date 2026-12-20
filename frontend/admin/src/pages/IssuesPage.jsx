@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, describeApiError } from '@shared/api.js';
 import { useToast } from '../App.jsx';
 import { Badge, EmptyState, ErrorState, Modal, SkeletonRows, btnSecondary, btnPrimary, inputStyle, thStyle, tdStyle } from '../components/ui.jsx';
+import { isResolutionNoteValid, sortIssues, isSosIssue } from './issues.logic.js';
 
 const fmtDate = (v) => { if(!v) return ''; const d=new Date(v); return Number.isNaN(d.getTime())?'':d.toLocaleString(); };
 
@@ -23,9 +24,7 @@ export default function IssuesPage({ onChanged }) {
       if (status !== 'all') qs.set('status', status);
       const res = await api.get(`/api/v1/admin/issues?${qs.toString()}`);
       const items = res.data?.data?.issues || [];
-      // SOS first, then newest
-      items.sort((a,b) => (a.type === 'sos' ? -1 : 0) - (b.type === 'sos' ? -1 : 0) || new Date(b.createdAt) - new Date(a.createdAt));
-      setRows(items);
+      setRows(sortIssues(items));
     } catch (e) { setError(describeApiError(e)); }
     finally { setLoading(false); }
   }, [status]);
@@ -34,7 +33,7 @@ export default function IssuesPage({ onChanged }) {
 
   const resolve = async () => {
     const resolutionNote = note.trim();
-    if (resolutionNote.length < 5) { push('Resolution note must be at least 5 characters', 'error'); return; }
+    if (!isResolutionNoteValid(resolutionNote)) { push('Resolution note must be at least 5 characters', 'error'); return; }
     if (!selected) return;
     setBusy('resolve');
     try {
@@ -61,7 +60,7 @@ export default function IssuesPage({ onChanged }) {
           {loading ? <SkeletonRows cols={7} rows={5} /> : (
             <tbody>
               {rows.length === 0 ? <tr><td colSpan={7}><EmptyState title="No issues" detail="No issues match this filter." /></td></tr> : rows.map(issue => {
-                const sos = issue.type === 'sos';
+                const sos = isSosIssue(issue);
                 return <tr key={issue._id} style={{background: sos ? '#FEF2F2' : undefined}}>
                   <td style={tdStyle}><Badge tone={sos ? 'danger' : 'warning'}>{issue.type}</Badge></td>
                   <td style={tdStyle}>{issue.order ? <Link to={`/orders/${issue.order}`} style={{color:'#1E3A8A',fontWeight:600}}>{String(issue.order).slice(-8)}</Link> : ''}</td>
@@ -84,7 +83,7 @@ export default function IssuesPage({ onChanged }) {
       <textarea style={{...inputStyle,minHeight:100}} value={note} onChange={e=>setNote(e.target.value)} placeholder="Resolution note..." />
       <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:12}}>
         <button style={btnSecondary} onClick={()=>setSelected(null)}>Cancel</button>
-        <button style={btnPrimary} disabled={busy==='resolve' || note.trim().length < 5} onClick={resolve}>{busy==='resolve'?'Resolving...':'Resolve issue'}</button>
+        <button style={btnPrimary} disabled={busy==='resolve' || !isResolutionNoteValid(note)} onClick={resolve}>{busy==='resolve'?'Resolving...':'Resolve issue'}</button>
       </div>
     </Modal>
   </div>;

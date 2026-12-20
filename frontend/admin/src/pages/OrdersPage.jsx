@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, describeApiError } from '@shared/api.js';
 import { Badge, EmptyState, ErrorState, SkeletonRows, btnSecondary, inputStyle, thStyle, tdStyle } from '../components/ui.jsx';
+import { buildOrdersQuery } from './orderActions.logic.js';
 
 const STATUS_TONE = { pending:'warning', assigned:'info', picked_up:'info', in_transit:'info', delivered:'success', cancelled:'danger', no_driver_found:'danger' };
 function fmtDate(v){ if(!v) return ''; const d=new Date(v); return Number.isNaN(d.getTime())?'':d.toLocaleString(); }
@@ -18,13 +19,7 @@ export default function OrdersPage() {
   const load = useCallback(async (page=1, f=filters) => {
     setLoading(true); setError('');
     try {
-      const qs = new URLSearchParams({ page:String(page), limit:'20' });
-      if (f.status) qs.set('status', f.status);
-      if (f.from) qs.set('from', new Date(f.from).toISOString());
-      if (f.to) { const t=new Date(f.to); t.setHours(23,59,59,999); qs.set('to', t.toISOString()); }
-      if (f.vehicleType) qs.set('vehicleType', f.vehicleType);
-      if (f.search.trim()) qs.set('search', f.search.trim());
-      const res = await api.get(`/api/v1/admin/orders?${qs.toString()}`);
+      const res = await api.get(`/api/v1/admin/orders?${buildOrdersQuery(f, page)}`);
       setRows(res.data?.data?.orders || []);
       setMeta(res.data?.meta || { total:0, page:1, totalPages:1 });
     } catch (e) { setError(describeApiError(e)); }
