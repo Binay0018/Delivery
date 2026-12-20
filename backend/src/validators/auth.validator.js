@@ -36,6 +36,27 @@ export const registerSchema = z
 export const loginSchema = z
   .object({
     email: emailSchema,
-    password: z.string().min(1, 'Password is required').max(72, 'Password is too long'),
+    password: z.string().min(1, 'Password is required').max(72, 'Password too long'),
   })
   .strict();
+
+// Lat/lng must be provided together or omitted together.
+const latSchema = z.number().min(-90).max(90).optional();
+const lngSchema = z.number().min(-180).max(180).optional();
+
+export const addressSchema = z
+  .object({
+    label: z.string().trim().max(40).optional(),
+    address: z.string().trim().min(3).max(300),
+    lat: latSchema,
+    lng: lngSchema,
+  })
+  .strict()
+  .refine(
+    (data) => (data.lat !== undefined && data.lng !== undefined) || (data.lat === undefined && data.lng === undefined),
+    'Both lat and lng must be provided together or omitted together'
+  )
+  .refine(
+    (data) => !data.lat || (Number.isFinite(data.lat) && Number.isFinite(data.lng)),
+    'Latitude and Longitude must be valid numbers'
+  );

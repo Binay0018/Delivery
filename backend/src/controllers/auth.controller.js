@@ -5,6 +5,8 @@ import {
   registerUser,
 } from '../services/auth.service.js';
 import { ApiError } from '../utils/ApiError.js';
+import { User } from '../models/user.model.js';
+import { addressSchema } from '../validators/auth.validator.js';
 import {
   REFRESH_COOKIE_NAME,
   clearRefreshCookie,
@@ -66,12 +68,20 @@ export async function getSavedAddresses(req, res) {
 }
 
 export async function saveAddress(req, res) {
-  const { label, address, lat, lng } = req.body || {};
-  if (!address || typeof address !== 'string') throw ApiError.badRequest('INVALID_ADDRESS', 'Address is required');
+  const result = addressSchema.safeParse(req.body);
+  if (!result.success) {
+    throw ApiError.badRequest(
+      'VALIDATION_ERROR',
+      result.error.issues.map((issue) => issue.message).join(', '),
+    );
+  }
+  const { label, address, lat, lng } = result.data;
   const user = await User.findById(req.user._id).select('savedAddresses');
   if (!user) throw ApiError.notFound('USER_NOT_FOUND', 'User not found');
-  const next = { label: String(label || '').slice(0,40), address: String(address).slice(0,240), lat, lng };
-  const filtered = (user.savedAddresses || []).filter(a => a.address !== next.address);
+  const next = { label: label || '', address, lat, lng };
+  const filtered = (user.savedAddresses || []).filter(
+    (a) => a.address !== next.address || a.lat !== next.lat || a.lng !== next.lng,
+  );
   user.savedAddresses = [next, ...filtered].slice(0, 10);
   await user.save();
   return res.status(200).json({ success: true, data: { addresses: user.savedAddresses } });

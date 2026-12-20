@@ -121,10 +121,13 @@ export async function recordDriverLocation({ actor, orderId, input }) {
     const deltaSeconds = (recordedAt.getTime() - prevAt.getTime()) / 1000;
     const ageSeconds = deltaSeconds;
     const prevIsFreshEnough = ageSeconds <= 10 * 60;
-    if (prevIsFreshEnough && deltaSeconds >= 1) {
+    if (prevIsFreshEnough) {
       const [prevLng, prevLat] = previous.location.coordinates;
       const distanceMeters = haversineMeters({ lat: prevLat, lng: prevLng }, { lat: input.lat, lng: input.lng });
-      const speedKph = (distanceMeters / 1000) / (deltaSeconds / 3600);
+      // Sub-second deltas are treated as one second so rapid double pings
+      // cannot be used to teleport past the plausibility guard.
+      const effectiveSeconds = Math.max(deltaSeconds, 1);
+      const speedKph = (distanceMeters / 1000) / (effectiveSeconds / 3600);
       if (speedKph > env.MAX_PLAUSIBLE_SPEED_KPH) {
         rejectedPlausibilityCount += 1;
         console.warn('[location] rejected implausible ping', {

@@ -182,6 +182,22 @@ export async function dispatchOrder({
   });
 
   if (candidates.length === 0) {
+    // Another concurrent dispatch call may have just created offers for this
+    // attempt; never exhaust an order that still has live offers.
+    const liveOffers = await DriverOffer.exists({
+      order: order._id,
+      attempt,
+      status: OFFER_STATUS.PENDING,
+      expiresAt: { $gt: now },
+    });
+    if (liveOffers) {
+      return {
+        order: await Order.findById(order._id).populate(ORDER_POPULATE),
+        offers: [],
+        createdCount: 0,
+      };
+    }
+
     const exhausted = await Order.findOneAndUpdate(
       { _id: order._id, status: ORDER_STATUS.PENDING, driver: null },
       {

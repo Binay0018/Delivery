@@ -23,11 +23,26 @@ if (env.TRUST_PROXY) {
 app.use(helmet());
 
 // CORS: allow only configured frontend origins and allow cookies.
+// In development the local Vite origins always work, even when CORS_ORIGINS
+// is set in .env (add LAN IPs to CORS_ORIGINS and VITE_API_URL to match).
+const DEV_ORIGINS = [
+  'http://localhost:5173',
+  'http://localhost:5174',
+  'http://localhost:5175',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:5174',
+  'http://127.0.0.1:5175',
+];
+const allowedOrigins = new Set([
+  ...(env.NODE_ENV === 'production' ? [] : DEV_ORIGINS),
+  ...env.CORS_ORIGINS,
+]);
+
 app.use(
   cors({
     origin(origin, callback) {
       // No Origin header: curl, Postman, server-to-server, health checks.
-      if (!origin || env.CORS_ORIGINS.includes(origin)) {
+      if (!origin || allowedOrigins.has(origin)) {
         return callback(null, true);
       }
       return callback(
