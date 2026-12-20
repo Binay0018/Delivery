@@ -9,6 +9,7 @@ import { Toasts } from './components/ui.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
 import DriversPage from './pages/DriversPage.jsx';
 import OrdersPage from './pages/OrdersPage.jsx';
+import OrderDetailPage from './pages/OrderDetailPage.jsx';
 import IssuesPage from './pages/IssuesPage.jsx';
 import LivePage from './pages/LivePage.jsx';
 import PaymentsPage from './pages/PaymentsPage.jsx';
@@ -51,6 +52,7 @@ function AuthedApp() {
             <Route path="/" element={<DashboardPage pendingDrivers={pendingDrivers} />} />
             <Route path="/drivers" element={<DriversPage onChanged={refreshPending} />} />
             <Route path="/orders" element={<OrdersPage />} />
+            <Route path="/orders/:id" element={<OrderDetailPage />} />
             <Route path="/issues" element={<IssuesPage />} />
             <Route path="/live" element={<LivePage />} />
             <Route path="/payments" element={<PaymentsPage />} />

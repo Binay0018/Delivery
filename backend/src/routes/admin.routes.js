@@ -65,6 +65,14 @@ router.post(
   validate({ params: orderIdParamsSchema }),
   triggerOrderDispatch,
 );
+router.post(
+  '/orders/:orderId/assign',
+  validate({ params: orderIdParamsSchema, body: z.object({ driverId: z.string().regex(/^[a-fA-F0-9]{24}$/) }).strict() }),
+  async (req, res) => {
+    const order = await assignDriver({ actor: req.user, orderId: req.validated.params.orderId, driverId: req.validated.body.driverId });
+    return res.status(200).json({ success: true, data: { order } });
+  },
+);
 
 // Unlock/override a locked OTP with a reason (logged to status history).
 router.post(
