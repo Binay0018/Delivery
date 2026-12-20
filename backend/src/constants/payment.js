@@ -1,5 +1,6 @@
 export const PAYMENT_METHOD = Object.freeze({
   COD: 'cod',
+  ONLINE: 'online',
   MOCK_UPI: 'mock_upi',
 });
 

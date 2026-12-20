@@ -64,6 +64,7 @@ async function assignOrder(adminToken, orderId, driverId) {
 
 async function updateOrderStatus(driverToken, orderId, status) {
   const body = { status };
+  if (status === ORDER_STATUS.DELIVERED) body.cashCollected = true;
   if ((status === ORDER_STATUS.PICKED_UP || status === ORDER_STATUS.DELIVERED)) {
     const order = await Order.findById(orderId).lean();
     if (order) {

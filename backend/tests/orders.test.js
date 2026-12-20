@@ -69,6 +69,7 @@ async function assignOrder(token, orderId, driverId) {
 
 async function updateOrderStatus(token, orderId, status, note, extra = {}) {
   const body = note === undefined ? { status, ...extra } : { status, note, ...extra };
+  if (status === ORDER_STATUS.DELIVERED && body.cashCollected === undefined) body.cashCollected = true;
 
   // Auto-supply OTP + geofence for driver-driven pickup/delivery transitions in tests.
   if ((status === ORDER_STATUS.PICKED_UP || status === ORDER_STATUS.DELIVERED) && !body.otp && !body.adminOverrideReason) {
@@ -698,6 +699,8 @@ describe('Order cancellation', () => {
     const assignedOrder = await createOrderAs(customerToken);
     expect((await assignOrder(adminToken, assignedOrder.id, driver._id)).status).toBe(200);
     expect((await cancelOrder(customerToken, assignedOrder.id)).status).toBe(200);
+    // Phase 3b: COD cancellation after assignment creates an outstanding due; settle it (mock) before next booking.
+    await api().post('/api/v1/payments/dues/settle').set(bearer(customerToken)).send({});
 
     // But not once the driver has picked it up.
     const pickedUpOrder = await createOrderAs(customerToken);
@@ -740,6 +743,9 @@ describe('Order cancellation', () => {
     expect(cancelled.status).toBe(200);
     expect(cancelled.body.data.order.status).toBe(ORDER_STATUS.CANCELLED);
     expect(cancelled.body.data.order.cancellationReason).toBe('Customer unreachable');
+
+    // Phase 3b: COD cancellation after assignment creates outstanding due; settle before next booking.
+    await api().post('/api/v1/payments/dues/settle').set(bearer(customerToken)).send({});
 
     // Cancellation without a body reason is allowed.
     const secondOrder = await createOrderAs(customerToken);

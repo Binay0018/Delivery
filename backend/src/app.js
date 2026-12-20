@@ -42,7 +42,15 @@ app.use(
 
 // Parse JSON bodies with a small size limit (auth payloads are tiny). Driver
 // document uploads are base64 JSON and get a route-specific larger limit.
-const smallJsonParser = express.json({ limit: '10kb' });
+// Webhooks need raw body for signature verification.
+const smallJsonParser = express.json({
+  limit: '10kb',
+  verify: (req, _res, buf) => {
+    if (req.originalUrl.startsWith('/api/v1/webhooks/')) {
+      req.rawBody = buf.toString('utf8');
+    }
+  },
+});
 const documentJsonParser = express.json({ limit: '4mb' });
 app.use((req, res, next) => {
   if (req.path === '/api/v1/drivers/me/documents' && req.method === 'POST') {

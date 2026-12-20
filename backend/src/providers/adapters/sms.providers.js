@@ -12,14 +12,16 @@ export function createMockSmsProvider() {
       };
     },
     async sendOtp({ to, code, purpose, orderNumber }) {
-      const body = `BhejoDost ${purpose} OTP for ${orderNumber}: ${code}. Share only with the driver at ${purpose}.`;
+      const isProd = process.env.NODE_ENV === 'production';
+      const safeCode = isProd ? '[redacted]' : code;
+      const body = `BhejoDost ${purpose} OTP for ${orderNumber}: ${safeCode}. Share only with the driver at ${purpose}.`;
       console.log(`[sms:mock] ${body}`);
       await MessageOutbox.create({
         channel: 'sms',
         provider: 'mock',
         to: to || null,
         body,
-        meta: { purpose, orderNumber, code },
+        meta: { purpose, orderNumber, code: safeCode },
       }).catch(() => {});
       return { ok: true, provider: 'mock', messageId: `mock_sms_${Date.now()}` };
     },

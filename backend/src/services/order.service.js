@@ -18,9 +18,12 @@ import { DriverLocation } from '../models/driverLocation.model.js';
 import { DriverProfile } from '../models/driverProfile.model.js';
 import { Order } from '../models/order.model.js';
 import { Earning } from '../models/earning.model.js';
+import { LedgerEntry } from '../models/ledgerEntry.model.js';
+import { OutstandingDue } from '../models/outstandingDue.model.js';
 import { User } from '../models/user.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import { idOf, sameId } from '../utils/ids.js';
+import { rupeesToPaise } from '../utils/money.js';
 import { deleteKey, getJson, setJson } from './cache.service.js';
 import {
   cancelPendingOffersForOrder,
@@ -108,6 +111,14 @@ function concurrentChangeError(fromStatus, toStatus) {
 
 export async function createOrder({ customerId, input }) {
   const now = new Date();
+
+  const due = await OutstandingDue.findOne({ customer: customerId, status: 'pending' }).lean();
+  if (due) {
+    throw new ApiError(409, 'OUTSTANDING_DUE', 'Outstanding cancellation fee must be settled before creating a new booking', {
+      amountPaise: due.amountPaise,
+      orderId: String(due.order),
+    });
+  }
   const creationEntry = {
     status: ORDER_STATUS.PENDING,
     changedBy: customerId,
@@ -161,11 +172,12 @@ export async function createOrder({ customerId, input }) {
           quote: claimedQuote?.quoteId ?? null,
           notes: input.notes ?? null,
           payment: {
-            method: input.paymentMethod || PAYMENT_METHOD.COD,
+            method: (input.paymentMethod === 'online' || input.paymentMethod === 'mock_upi') ? 'online' : PAYMENT_METHOD.COD,
             status: PAYMENT_STATUS.PENDING,
-            amount: pricing?.total ?? 0,
+            amountPaise: rupeesToPaise(pricing?.total ?? 0),
             currency: pricing?.currency || 'INR',
-            provider: 'mock',
+            paymentId: null,
+            provider: (input.paymentMethod === 'online' || input.paymentMethod === 'mock_upi') ? (env.PAYMENT_PROVIDER || 'mock') : 'cod',
             providerRef: null,
             paidAt: null,
           },
@@ -422,7 +434,7 @@ async function assertGeofenceForStatus({ order, toStatus, actor, adminOverrideRe
   return { distanceMeters };
 }
 
-export async function updateOrderStatus({ actor, orderId, toStatus, note, otp, adminOverrideReason }) {
+export async function updateOrderStatus({ actor, orderId, toStatus, note, otp, adminOverrideReason, cashCollected }) {
   const order = await findOrderOrThrow(orderId);
 
   if (actor.role === ROLES.DRIVER && !sameId(order.driver, actor._id)) {
@@ -451,6 +463,21 @@ export async function updateOrderStatus({ actor, orderId, toStatus, note, otp, a
     await assertGeofenceForStatus({ order, toStatus, actor, adminOverrideReason: overrideReason });
   }
 
+  // Payment gate (Phase 3b): online must be paid before delivery; COD requires cashCollected.
+  if (toStatus === ORDER_STATUS.DELIVERED) {
+    const method = order.payment?.method || PAYMENT_METHOD.COD;
+    if (method === 'online') {
+      if (order.payment?.status !== PAYMENT_STATUS.PAID) {
+        throw new ApiError(409, 'PAYMENT_PENDING', 'Online payment must be captured before delivery can be completed');
+      }
+    } else {
+      // COD
+      if (!isAdminOverride && cashCollected !== true) {
+        throw ApiError.badRequest('CASH_COLLECTION_REQUIRED', 'Driver must confirm cash collection before completing a COD delivery');
+      }
+    }
+  }
+
   // OTP gate (hard): wrong code never changes status.
   let otpPurpose = null;
   if ([ORDER_STATUS.PICKED_UP, ORDER_STATUS.DELIVERED].includes(toStatus)) {
@@ -473,6 +500,11 @@ export async function updateOrderStatus({ actor, orderId, toStatus, note, otp, a
     setFields[`otp.${otpPurpose}.verifiedAt`] = now;
     setFields[`otp.${otpPurpose}.lockedAt`] = null;
     setFields[`otp.${otpPurpose}.attemptCount`] = 0;
+  }
+  if (toStatus === ORDER_STATUS.DELIVERED && (order.payment?.method || PAYMENT_METHOD.COD) !== 'online') {
+    setFields['payment.status'] = PAYMENT_STATUS.PAID;
+    setFields['payment.paidAt'] = now;
+    setFields['payment.provider'] = 'cod';
   }
 
   const historyNote = isAdminOverride
@@ -530,6 +562,29 @@ export async function updateOrderStatus({ actor, orderId, toStatus, note, otp, a
 
     const driverId = updated.driver?._id ?? updated.driver;
     if (driverId) {
+      const grossPaise = Number(updated.payment?.amountPaise ?? rupeesToPaise(updated.pricing?.total ?? 0));
+      const commissionPaise = Math.round(grossPaise * (Number(env.COMMISSION_PERCENT ?? 20) / 100));
+      const driverNetPaise = grossPaise - commissionPaise;
+      const isOnline = (updated.payment?.method || PAYMENT_METHOD.COD) === 'online';
+
+      const entries = isOnline
+        ? [
+            { driver: driverId, order: updated._id, type: 'earning', amountPaise: driverNetPaise, currency: updated.payment?.currency || 'INR', note: 'Delivery earning (net of commission)' },
+            { driver: driverId, order: updated._id, type: 'commission', amountPaise: -commissionPaise, currency: updated.payment?.currency || 'INR', note: 'Platform commission' },
+          ]
+        : [
+            { driver: driverId, order: updated._id, type: 'cod_commission_due', amountPaise: -commissionPaise, currency: updated.payment?.currency || 'INR', note: 'COD commission due to platform' },
+          ];
+
+      for (const entry of entries) {
+        await LedgerEntry.updateOne(
+          { order: entry.order, type: entry.type },
+          { $setOnInsert: { ...entry } },
+          { upsert: true },
+        ).catch((error) => console.error('[ledger] failed to record entry:', error));
+      }
+
+      // Keep legacy earnings endpoint working.
       await Earning.updateOne(
         { order: updated._id },
         {
@@ -546,9 +601,6 @@ export async function updateOrderStatus({ actor, orderId, toStatus, note, otp, a
       ).catch((error) => console.error('[earnings] failed to record earning:', error));
     }
 
-    if (updated.payment?.method === PAYMENT_METHOD.COD && updated.payment?.status !== PAYMENT_STATUS.PAID) {
-      await Order.updateOne({ _id: updated._id }, { $set: { 'payment.status': PAYMENT_STATUS.PAID, 'payment.paidAt': now, 'payment.provider': 'mock' } }).catch(() => {});
-    }
   }
 
   await deleteKey(orderDetailCacheKey(updated._id));
@@ -567,6 +619,10 @@ export async function cancelOrder({ actor, orderId, reason }) {
   assertRoleAllowed(order, ORDER_STATUS.CANCELLED, actor.role);
 
   const now = new Date();
+  const feePaise = rupeesToPaise(env.CANCELLATION_FEE_RUPEES ?? 30);
+  const wasAssigned = Boolean(order.driver) && order.status === ORDER_STATUS.ASSIGNED;
+  const feeApplies = wasAssigned; // after assignment, before pickup (only cancellable state after assignment)
+  const cancellationFeePaise = feeApplies ? feePaise : 0;
 
   const updated = await Order.findOneAndUpdate(
     { _id: order._id, status: order.status },
@@ -583,7 +639,7 @@ export async function cancelOrder({ actor, orderId, reason }) {
           status: ORDER_STATUS.CANCELLED,
           changedBy: actor._id,
           changedAt: now,
-          note: reason ? `Cancelled: ${reason}` : 'Order cancelled',
+          note: reason ? `Cancelled: ${reason}${cancellationFeePaise ? ` (fee ${cancellationFeePaise} paise)` : ''}` : (cancellationFeePaise ? `Order cancelled (fee ${cancellationFeePaise} paise)` : 'Order cancelled'),
         },
       },
     },
@@ -592,6 +648,44 @@ export async function cancelOrder({ actor, orderId, reason }) {
 
   if (!updated) {
     throw concurrentChangeError(order.status, ORDER_STATUS.CANCELLED);
+  }
+
+  // Financial side effects
+  const method = updated.payment?.method || PAYMENT_METHOD.COD;
+  const amountPaise = Number(updated.payment?.amountPaise ?? rupeesToPaise(updated.pricing?.total ?? 0));
+
+  if (method === 'online' && updated.payment?.status === PAYMENT_STATUS.PAID) {
+    const refundPaise = Math.max(0, amountPaise - cancellationFeePaise);
+    if (refundPaise > 0) {
+      try {
+        const { createRefund } = await import('./payment.service.js');
+        await createRefund({ actor: { role: ROLES.ADMIN, _id: actor._id }, orderId: String(updated._id), amountPaise: refundPaise, reason: reason || 'Order cancelled' });
+      } catch (error) {
+        console.error('[payment] auto-refund failed:', error);
+      }
+    } else {
+      // fee consumes full amount; mark as partially_refunded/refunded with 0 refund not possible via helper
+      // keep as paid but record fee; minimal handling
+    }
+  }
+
+  if (method !== 'online' && feeApplies) {
+    await OutstandingDue.updateOne(
+      { order: updated._id },
+      { $setOnInsert: { customer: updated.customer?._id ?? updated.customer, order: updated._id, amountPaise: cancellationFeePaise, currency: updated.payment?.currency || 'INR', reason: 'Cancellation fee', status: 'pending' } },
+      { upsert: true },
+    ).catch((error) => console.error('[payment] failed to record outstanding due:', error));
+  }
+
+  if (feeApplies && updated.driver) {
+    const driverId = updated.driver?._id ?? updated.driver;
+    const driverShare = Math.round(cancellationFeePaise * 0.8);
+    const platformShare = cancellationFeePaise - driverShare;
+    await LedgerEntry.updateOne(
+      { order: updated._id, type: 'cancellation_compensation' },
+      { $setOnInsert: { driver: driverId, order: updated._id, type: 'cancellation_compensation', amountPaise: driverShare, currency: updated.payment?.currency || 'INR', note: `Cancellation compensation (platform retained ${platformShare} paise)` } },
+      { upsert: true },
+    ).catch((error) => console.error('[ledger] failed to record cancellation compensation:', error));
   }
 
   await cancelPendingOffersForOrder({

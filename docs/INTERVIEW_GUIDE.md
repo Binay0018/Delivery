@@ -3901,3 +3901,40 @@ pm run check:providers -> PASS (7/7 mock/local).
 - Admin override on status endpoint is reason-logged (supports dminOverrideReason/admin reason path); UI has no admin override button.
 - GPS plausibility uses straight-line speed threshold (not road/path-aware); good enough as a guardrail.
 - No rate-limit specific to OTP endpoint beyond global controls; lockout is the primary brute-force control.
+
+---
+
+## Phase 3b (foundation): Payments/webhooks/ledger (mock-first)
+
+### What changed
+- **No client-trusted payment confirmation:** removed customer payment/confirm and old payment/intent; added POST /api/v1/orders/:orderId/payments (customer, online only, idempotent active-payment reuse) and GET /api/v1/orders/:orderId/payment.
+- **Separate payments collection:** ackend/src/models/payment.model.js (order, customer, method, provider, providerOrderId, providerPaymentId, amountPaise, currency, status, refundedPaise, attempt, failureReason). Unique partial index prevents duplicate active online payment per order.
+- **Order payment summary:** order.payment keeps summary (method/status/amountPaise/paymentId/provider/providerRef/paidAt); money is integer paise (ackend/src/utils/money.js).
+- **Mock gateway + signed webhook:** POST /api/v1/mock-gateway/payments/:paymentId/action simulates checkout success/failure and posts signed webhook to /api/v1/webhooks/payments/mock (HMAC-SHA256 over raw body using PAYMENT_WEBHOOK_SECRET). Browser never marks paid.
+- **Webhook rules:** raw-body signature verification (pp.js captures rawBody for /api/v1/webhooks/), event store with unique (provider,eventId) (payment_events), replay-safe 200, amount/currency mismatch flagged (not paid), atomic conditional payment status updates.
+- **COD rule:** no auto-paid-on-delivery shortcut. Delivery requires cashCollected:true for COD (driver confirms cash) and sets payment paid atomically in status transition.
+- **Online rule (assumption):** online orders dispatch immediately, but delivered is rejected with 409 PAYMENT_PENDING until payment is paid.
+- **Idempotency-Key middleware:** ackend/src/middleware/idempotency.middleware.js (IdempotencyKey model, 24h TTL). Applied to create order, create payment, status update, admin refund. Same key+same payload replays stored response (Idempotency-Replayed:true); different payload => 422; in-progress => 409; 5xx not cached.
+- **Cancellation/refund/dues (minimal):** pending/no_driver_found cancel free; assigned-before-pickup cancel charges fee (CANCELLATION_FEE_RUPEES, default 30). Paid online cancel auto-refunds (amount-fee) via provider (idempotent). COD cancel after assignment records outstanding due and blocks new booking (409 OUTSTANDING_DUE) until settled (POST /api/v1/payments/dues/settle, mock settlement). Cancellation compensation credited to driver ledger (80%).
+- **Ledger/wallet (minimal):** ledger_entries model; delivered creates idempotent ledger entries (online: net earning+commission; COD: commission due). Existing /api/v1/drivers/me/earnings kept and includes wallet balance; added /api/v1/drivers/me/wallet.
+- **UI:** booking payment method (Cash/Online), mock checkout page (/mock-checkout/:paymentId), customer Pay now/payment status, driver COD cash-collection confirmation.
+- **Carry-over:** mock SMS/outbox redacts OTP text when NODE_ENV=production.
+
+### Env added
+PAYMENT_WEBHOOK_SECRET (required prod), PAYMENT_CURRENCY (INR), COMMISSION_PERCENT (20), CANCELLATION_FEE_RUPEES (30). Razorpay keys remain catalog-driven.
+
+### Verification (actual)
+- Backend: 
+pm --prefix backend test -> PASS (15 suites, 84 tests).
+- Frontend: 
+pm --prefix frontend test -> PASS (6 files, 23 tests).
+- Builds: customer PASS, driver PASS.
+- Compose: root PASS, prod PASS.
+- Providers: 
+pm run check:providers -> PASS (7/7 mock/local).
+
+### Limits / not done (3c/next)
+- No full Razorpay live checkout UI flow; adapter has signature/webhook/refund helpers and server-side order/refund calls but needs live end-to-end credentials validation.
+- No payout workflow, no dispute workflow, no ratings/SOS/socket-expiry (3c).
+- Idempotency stores JSON response body; not applied to every mutating endpoint.
+- Dues settlement endpoint is mock/simple; real flow should settle via online payment.

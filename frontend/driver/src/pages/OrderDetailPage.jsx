@@ -43,6 +43,7 @@ export default function OrderDetailPage() {
   const [otpCode, setOtpCode] = useState('');
   const [otpLocked, setOtpLocked] = useState(false);
   const [attemptsRemaining, setAttemptsRemaining] = useState(null);
+  const [cashCollected, setCashCollected] = useState(false);
 
   const locationSharing = useLocationSharing({
     socket,
@@ -59,6 +60,7 @@ export default function OrderDetailPage() {
     setOtpCode('');
     setOtpLocked(false);
     setAttemptsRemaining(null);
+    setCashCollected(false);
     setOrder(null);
     setDriverLocation(null);
 
@@ -133,8 +135,13 @@ export default function OrderDetailPage() {
     if (!action) return;
 
     const needsOtp = action.nextStatus === 'picked_up' || action.nextStatus === 'delivered';
+    const isCodDelivery = action.nextStatus === 'delivered' && (order?.payment?.method || 'cod') !== 'online';
     if (needsOtp && !/^\d{4}$/.test(otpCode.trim())) {
       setActionError('Enter the 4-digit OTP code from the customer.');
+      return;
+    }
+    if (isCodDelivery && !cashCollected) {
+      setActionError('Confirm cash collection before marking a COD order delivered.');
       return;
     }
 
@@ -145,12 +152,14 @@ export default function OrderDetailPage() {
         status: action.nextStatus,
         ...(note.trim() ? { note: note.trim() } : {}),
         ...(needsOtp ? { otp: otpCode.trim() } : {}),
+        ...(action.nextStatus === 'delivered' ? { cashCollected: !!cashCollected || (order?.payment?.method === 'online') } : {}),
       });
       setOrder(res.data.order);
       setNote('');
       setOtpCode('');
       setOtpLocked(false);
       setAttemptsRemaining(null);
+      setCashCollected(false);
     } catch (updateError) {
       const body = updateError?.response?.data;
       const code = body?.error?.code;
@@ -288,6 +297,12 @@ export default function OrderDetailPage() {
                           ? `${attemptsRemaining} attempt(s) left.`
                           : 'Ask the customer for the code shown in their app.'}
                     </span>
+                  </label>
+                )}
+                {nextAction.nextStatus === 'delivered' && (order?.payment?.method || 'cod') !== 'online' && (
+                  <label className="field" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <input type="checkbox" checked={cashCollected} onChange={(e) => setCashCollected(e.target.checked)} />
+                    <span>Collect ₹{((order?.payment?.amountPaise ?? 0) / 100).toFixed(2)} cash from customer (required)</span>
                   </label>
                 )}
                 <label className="field">

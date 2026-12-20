@@ -15,6 +15,7 @@ import {
   shareLocation,
 } from '../controllers/location.controller.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
+import { idempotent } from '../middleware/idempotency.middleware.js';
 import { locationRateLimiter } from '../middleware/rateLimit.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
 import {
@@ -40,6 +41,7 @@ router.use(authenticate);
 router.post(
   '/',
   authorize(ROLES.CUSTOMER),
+  idempotent('create_order'),
   validate({ body: createOrderSchema }),
   createOrder,
 );
@@ -62,6 +64,7 @@ router.patch(
 router.patch(
   '/:orderId/status',
   authorize(ROLES.DRIVER, ROLES.ADMIN),
+  idempotent('update_order_status'),
   validate({ params: orderIdParamsSchema, body: updateOrderStatusSchema }),
   updateOrderStatus,
 );

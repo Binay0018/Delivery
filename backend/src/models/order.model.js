@@ -110,8 +110,9 @@ const paymentSchema = new mongoose.Schema(
   {
     method: { type: String, enum: { values: ALL_PAYMENT_METHODS, message: 'Payment method must be one of: {VALUES}' }, default: PAYMENT_METHOD.COD },
     status: { type: String, enum: { values: ALL_PAYMENT_STATUSES, message: 'Payment status must be one of: {VALUES}' }, default: PAYMENT_STATUS.PENDING },
-    amount: { type: Number, min: 0, required: true },
+    amountPaise: { type: Number, min: 0, required: true },
     currency: { type: String, default: 'INR' },
+    paymentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Payment', default: null },
     provider: { type: String, default: 'mock' },
     providerRef: { type: String, default: null },
     paidAt: { type: Date, default: null },
