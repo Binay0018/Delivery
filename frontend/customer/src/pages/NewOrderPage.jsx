@@ -41,6 +41,7 @@ export default function NewOrderPage() {
   const [recipientPhone, setRecipientPhone] = useState('');
   const [parcelDescription, setParcelDescription] = useState('');
   const [notes, setNotes] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('cod');
 
   const [quote, setQuote] = useState(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
@@ -182,15 +183,18 @@ export default function NewOrderPage() {
       if (!recipientPhone.trim()) throw new Error('Recipient phone is required.');
       if (!parcelDescription.trim()) throw new Error('Parcel description is required.');
 
-      payload = buildOrderPayload({
-        pickup,
-        dropoff,
-        serviceType,
-        quoteId: quote.id,
-        recipient: { name: recipientName, phone: recipientPhone },
-        parcel: { description: parcelDescription, weightKg: parsedWeight },
-        notes,
-      });
+      payload = {
+        ...buildOrderPayload({
+          pickup,
+          dropoff,
+          serviceType,
+          quoteId: quote.id,
+          recipient: { name: recipientName, phone: recipientPhone },
+          parcel: { description: parcelDescription, weightKg: parsedWeight },
+          notes,
+        }),
+        paymentMethod,
+      };
     } catch (validationError) {
       setError(validationError.message);
       return;
@@ -399,6 +403,20 @@ export default function NewOrderPage() {
                 </div>
               </section>
             </div>
+
+            <section className="card">
+              <h2>Payment method</h2>
+              <label className="field">
+                <span>How will you pay?</span>
+                <select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>
+                  <option value="cod">Cash on delivery</option>
+                  <option value="online">Online (mock gateway)</option>
+                </select>
+                <span className="field-hint">
+                  {paymentMethod === 'online' ? 'You will pay after booking from the order page (mock checkout). Delivery completes only after payment is captured.' : 'Pay the driver in cash at delivery.'}
+                </span>
+              </label>
+            </section>
 
             <section className="card">
               <h2>Notes for the driver</h2>

@@ -69,6 +69,7 @@ async function assignOrder(token, orderId, driverId) {
 
 async function updateOrderStatus(token, orderId, status, note, extra = {}) {
   const body = note === undefined ? { status, ...extra } : { status, note, ...extra };
+  if (status === ORDER_STATUS.DELIVERED && body.cashCollected === undefined) body.cashCollected = true;
 
   // Auto-supply OTP + geofence for driver-driven pickup/delivery transitions in tests.
   if ((status === ORDER_STATUS.PICKED_UP || status === ORDER_STATUS.DELIVERED) && !body.otp && !body.adminOverrideReason) {

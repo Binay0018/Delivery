@@ -12,6 +12,7 @@ import { listDriverLocations } from '../controllers/location.controller.js';
 import { overrideOrderOtp } from '../controllers/phase3.controller.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
+import { idempotent } from '../middleware/idempotency.middleware.js';
 import {
   listUsersQuerySchema,
   updateUserRoleSchema,
@@ -67,6 +68,17 @@ router.post(
   '/orders/:orderId/otp/override',
   validate({ params: orderIdParamsSchema, body: otpOverrideSchema }),
   overrideOrderOtp,
+);
+
+router.post(
+  '/orders/:orderId/refund',
+  idempotent('admin_refund'),
+  validate({ params: orderIdParamsSchema }),
+  async (req, res) => {
+    const { createRefund } = await import('../services/payment.service.js');
+    const payment = await createRefund({ actor: req.user, orderId: req.validated.params.orderId, amountPaise: req.body?.amountPaise, reason: req.body?.reason });
+    res.status(200).json({ success: true, data: { payment } });
+  },
 );
 
 // Live map of the latest shared location per driver.

@@ -43,6 +43,7 @@ export default function OrderDetailPage() {
   const [otpCode, setOtpCode] = useState('');
   const [otpLocked, setOtpLocked] = useState(false);
   const [attemptsRemaining, setAttemptsRemaining] = useState(null);
+  const [cashCollected, setCashCollected] = useState(false);
 
   const locationSharing = useLocationSharing({
     socket,

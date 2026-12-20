@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, describeApiError } from '@shared/api.js';
 import { useAuth } from '@shared/auth.jsx';
 import FareBreakdown from '@shared/components/FareBreakdown.jsx';
@@ -19,6 +19,7 @@ import {
 
 export default function OrderDetailPage() {
   const { orderId } = useParams();
+  const navigate = useNavigate();
   const { socket } = useAuth();
   const [order, setOrder] = useState(null);
   const [driverLocation, setDriverLocation] = useState(null);
@@ -28,6 +29,7 @@ export default function OrderDetailPage() {
   const [actionError, setActionError] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [paying, setPaying] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -118,6 +120,20 @@ export default function OrderDetailPage() {
       if (socket.connected) socket.emit('order:unsubscribe', { orderId });
     };
   }, [socket, orderId]);
+
+  async function handlePay() {
+    setPaying(true);
+    setActionError('');
+    try {
+      const res = await api.post(`/api/v1/orders/${orderId}/payments`, {});
+      const checkout = res.data?.checkout;
+      if (checkout?.checkoutUrl) navigate(checkout.checkoutUrl);
+    } catch (e) {
+      setActionError(describeApiError(e));
+    } finally {
+      setPaying(false);
+    }
+  }
 
   async function handleCancel() {
     const confirmed = window.confirm(
@@ -243,6 +259,22 @@ export default function OrderDetailPage() {
           {otp.locked && <p className="form-error" role="alert">OTP is locked due to too many wrong attempts. Contact support/admin.</p>}
         </section>
       )}
+
+      <section className="card">
+        <p className="eyebrow">Payment</p>
+        <h2>{order.payment?.method === 'online' ? 'Online payment' : 'Cash on delivery'}</h2>
+        <p className="muted">Status: <strong>{order.payment?.status || 'pending'}</strong>{order.payment?.amountPaise != null ? ` · ₹${(order.payment.amountPaise/100).toFixed(2)}` : ''}</p>
+        {order.payment?.method === 'online' && order.payment?.status !== 'paid' && order.status !== 'cancelled' && (
+          <div className="row-actions" style={{ marginTop: 12 }}>
+            <button type="button" className="btn btn-primary" onClick={handlePay} disabled={paying}>
+              {paying ? 'Opening checkout...' : 'Pay now'}
+            </button>
+          </div>
+        )}
+        {order.payment?.method !== 'online' && order.status !== 'delivered' && order.status !== 'cancelled' && (
+          <p className="muted small">Pay the driver in cash at delivery. Driver will confirm cash collection.</p>
+        )}
+      </section>
 
       {order.driver && order.status !== 'delivered' && order.status !== 'cancelled' && (
         <section className="card">
