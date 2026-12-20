@@ -4068,3 +4068,26 @@ Known limits (scope):
 - Assigned approved online two_wheeler driver to LT-20261220-8SVFJ5 => 200 assigned.
 - Cancelled LT-20261220-EQHY2A via PATCH cancel with reason => 200 cancelled (reason recorded).
 - Resolved seeded SOS issue => 200 resolved with note.
+
+## Step B2b - Admin UI (Charts, Live Map, Payments/Pricing/Outbox) + Dispatch Check
+
+### Dispatch check (item 0)
+- Cause of prior 
+o_driver_found: seeded/demo drivers became stale (default DISPATCH_PRESENCE_TTL_SECONDS=90) and simulator did not refresh idle-driver presence.
+- Fix: seedDemo keeps 5 approved drivers within 2km of MG Road pickup with fresh locationUpdatedAt and ctiveOrder=null; simulateDrivers.js refreshes driver presence (PATCH /api/v1/drivers/me/availability) at startup and every tick (supports SIMULATE_USE_SEED_DRIVERS=true).
+- Real check (seed + simulator once, then new two_wheeler order near MG Road): order LT-20261220-W5F8XN created pending with 1 pending offer to Ravi Driver (not 
+o_driver_found).
+
+### What was built
+- Dashboard: 7/14/30-day selector + plain SVG charts (orders/day bars, net revenue/day line INR, avg delivery minutes KPI) with labels/tooltips/empty/loading/responsive.
+- Live map (/live, /map): Leaflet OSM map, online drivers colored by vehicle type, active order pickup/drop markers, 15s refresh + socket refresh (order:updated, order:location), issue toast with link on issue:created, legend + counts.
+- Payments: status/date/pagination table, refund dialog (amount <= refundable, reason required). Payouts tab: mark paid with confirm.
+- Pricing: editable per-vehicle fare table, inline validation (no negatives, capacity > 0), save per row (PATCH /admin/vehicle-types/:key), toast, last-changed-by audit line.
+- Outbox: paginated SMS/email list, type filter, copy button.
+
+### Live check (HTTP, local backend 5002)
+- seed:demo OK. admin login 200.
+- analytics summary: ordersToday=16 revenueToday=0 activeDriversNow=5 openIssues=0 acceptanceRate=47.62 cancellationRate=11.11 avgDeliveryMinutes=44 ordersPerDayPoints=11 revenuePerDayPoints=10.
+- /admin/live: drivers=5 activeOrders=2.
+- price edit two_wheeler baseFare 30->35 (PATCH 200), new quote (customer) baseFare=35 total=104 INR.
+- payout marked paid: payout 6b27c6d995ed7d08ecd2b63e requested -> 200 meta.status=paid.
