@@ -313,6 +313,18 @@ export async function downloadDriverDocument({ actor, driverId = null, documentI
     throw ApiError.notFound('DRIVER_DOCUMENT_NOT_FOUND', 'Driver document not found');
   }
 
+  // For S3, prefer a signed/redirect URL when adapter supports it.
+  if ((document.storageProvider || 'local') === 's3') {
+    try {
+      const { getProvider } = await import('../providers/index.js');
+      const provider = getProvider('storage');
+      if (provider?.adapter?.getSignedDownloadUrl) {
+        const url = await provider.adapter.getSignedDownloadUrl({ key: document.storageKey });
+        if (url) return { redirectUrl: url, mimeType: document.mimeType, originalName: document.originalName };
+      }
+    } catch {}
+  }
+
   let stored;
   try {
     stored = await readObject({ key: document.storageKey });

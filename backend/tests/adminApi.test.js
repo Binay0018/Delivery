@@ -259,3 +259,31 @@ test('invalid query params are rejected (strict Zod) on admin endpoints', async 
   const badAnalytics = await api().get('/api/v1/admin/analytics/summary?from=not-a-date').set(bearer(adminTok));
   expect(badAnalytics.status).toBe(400);
 });
+
+
+test('admin can view driver document (streams local file) and non-admin denied', async () => {
+  const admin = await createUser({ name:'Admin', email:'docadmin@ex.com', role: ROLES.ADMIN });
+  const customer = await createUser({ name:'Cust', email:'doccust@ex.com', role: ROLES.CUSTOMER });
+  const driver = await createUser({ name:'Drv', email:'docdrv@ex.com', role: ROLES.DRIVER });
+  const adminTok = await loginAs(admin.email);
+  const custTok = await loginAs(customer.email);
+
+  // create a local file
+  const fsMod = await import('node:fs');
+  const pathMod = await import('node:path');
+  const uploadsRoot = pathMod.resolve(process.cwd(), process.env.UPLOAD_DIR || 'uploads');
+  fsMod.mkdirSync(pathMod.join(uploadsRoot, 'testdocs'), { recursive: true });
+  const key = 'testdocs/license.txt';
+  fsMod.writeFileSync(pathMod.join(uploadsRoot, key), 'demo-license');
+
+  const profile = await DriverProfile.create({ user: driver._id, approvalStatus: DRIVER_APPROVAL_STATUS.PENDING, vehicleType:'two_wheeler', vehicleNumber:'KA01AB4321', licenseNumber:'LIC12345', documents:[{ kind:'driving_license', storageKey:key, originalName:'license.txt', mimeType:'text/plain', sizeBytes:12, storageProvider:'local' }] });
+  const docId = profile.documents[0]._id.toString();
+
+  const denied = await api().get(`/api/v1/admin/drivers/${driver._id}/documents/${docId}`).set(bearer(custTok));
+  expect(denied.status).toBe(403);
+
+  const res = await api().get(`/api/v1/admin/drivers/${driver._id}/documents/${docId}`).set(bearer(adminTok));
+  expect(res.status).toBe(200);
+  expect(String(res.headers['content-type'] || '')).toContain('text/plain');
+  expect(res.text || res.body?.toString?.() || '').toContain('demo-license');
+});

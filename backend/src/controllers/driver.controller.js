@@ -12,6 +12,9 @@ import {
 } from '../services/driver.service.js';
 
 function sendDocument(res, document) {
+  if (document.redirectUrl) {
+    return res.redirect(302, document.redirectUrl);
+  }
   const asciiName = document.originalName.replace(/[^A-Za-z0-9._ -]/g, '_') || 'document';
   res.setHeader('Content-Type', document.mimeType);
   res.setHeader('Content-Length', String(document.buffer.length));

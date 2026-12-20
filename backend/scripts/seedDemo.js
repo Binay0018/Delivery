@@ -95,6 +95,33 @@ if (existing === 0) {
   await Issue.create({ order: (await Order.findOne({ orderNumber:'LT-SEED-01' }))._id, reporter: customer._id, reporterRole:'customer', type:'sos', message:'Seed open issue', status:'open' }).catch(()=>{});
 }
 
+// pending drivers for approval demo (3 complete docs, 1 missing insurance)
+const { mkdirSync, writeFileSync: wf } = await import('node:fs');
+const pathMod = await import('node:path');
+const uploadsRoot = pathMod.resolve(process.cwd(), process.env.UPLOAD_DIR || 'uploads');
+mkdirSync(pathMod.join(uploadsRoot, 'seed'), { recursive: true });
+const pendingDefs = [
+  { email:'pending1@bhejodost.com', name:'Pending Driver One', phone:'+919100000001', vehicleType:'two_wheeler', vehicleNumber:'KA11PD0001', licenseNumber:'DL-PEND-0001', docs:['driving_license','vehicle_rc','insurance'] },
+  { email:'pending2@bhejodost.com', name:'Pending Driver Two', phone:'+919100000002', vehicleType:'three_wheeler', vehicleNumber:'KA11PD0002', licenseNumber:'DL-PEND-0002', docs:['driving_license','vehicle_rc','insurance'] },
+  { email:'pending3@bhejodost.com', name:'Pending Driver Three', phone:'+919100000003', vehicleType:'mini_truck', vehicleNumber:'KA11PD0003', licenseNumber:'DL-PEND-0003', docs:['driving_license','vehicle_rc','insurance'] },
+  { email:'pending4@bhejodost.com', name:'Pending Driver MissingDoc', phone:'+919100000004', vehicleType:'two_wheeler', vehicleNumber:'KA11PD0004', licenseNumber:'DL-PEND-0004', docs:['driving_license','vehicle_rc'] }, // missing insurance
+];
+for (const p of pendingDefs) {
+  const u = await upsertUser(p.email, { name: p.name, role:'driver', phone: p.phone });
+  const docs = p.docs.map((kind) => {
+    const key = `seed/${p.email.replace(/[^a-z0-9]/gi,'_')}_${kind}.txt`;
+    const full = pathMod.join(uploadsRoot, key);
+    const content = `Demo document for ${p.name} - ${kind}\n`;
+    wf(full, content);
+    return { kind, storageKey: key, originalName: `${kind}.txt`, mimeType: 'text/plain', sizeBytes: Buffer.byteLength(content), storageProvider: 'local', uploadedAt: new Date() };
+  });
+  await DriverProfile.findOneAndUpdate(
+    { user: u._id },
+    { $set: { user: u._id, approvalStatus:'pending', vehicleType:p.vehicleType, vehicleNumber:p.vehicleNumber, licenseNumber:p.licenseNumber, documents: docs, isOnline:false } },
+    { upsert: true, returnDocument: 'after' }
+  );
+}
+
 // print dashboard numbers
 try {
   const { default: mongooseConn } = await import('mongoose');
@@ -109,7 +136,8 @@ try {
   const offers = await OfferModel.aggregate([{ $group: { _id:null, total:{$sum:1}, accepted:{$sum:{$cond:[{$eq:['$status','accepted']},1,0]}} } }]);
   const acceptanceRate = offers[0]?.total ? ((offers[0].accepted/offers[0].total)*100).toFixed(2) : null;
   const avg = await OrderModel.aggregate([{ $match: { status:'delivered', assignedAt:{$ne:null}, deliveredAt:{$ne:null} } }, { $project: { mins: { $divide:[{$subtract:['$deliveredAt','$assignedAt']},60000] } } }, { $group: { _id:null, avg:{$avg:'$mins'} } }]);
-  console.log('Dashboard numbers:', JSON.stringify({ totalOrders, delivered, cancelled, netRevenueRs: net, acceptanceRatePct: acceptanceRate, avgDeliveryMinutes: avg[0]?.avg ? Number(avg[0].avg.toFixed(2)) : null }));
+  const pendingDrivers = await DriverProfile.countDocuments({ approvalStatus: 'pending' });
+  console.log('Dashboard numbers:', JSON.stringify({ totalOrders, delivered, cancelled, netRevenueRs: net, acceptanceRatePct: acceptanceRate, avgDeliveryMinutes: avg[0]?.avg ? Number(avg[0].avg.toFixed(2)) : null, pendingDrivers }));
 } catch (e) { console.log('Dashboard numbers: (skipped)', e.message); }
 
 console.log('Seed complete. Demo logins:');
