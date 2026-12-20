@@ -1,6 +1,6 @@
 # Providers
 
-Every external integration in YOURAPP goes through a provider interface selected by an environment variable. The catalog lives in `backend/src/providers/definitions.js`, the active set is built by `backend/src/providers/index.js`, and every selected real provider is checked by `npm run check:providers` (from the repo root) or `npm run check:providers` inside `backend/`.
+Every external integration in BhejoDost goes through a provider interface selected by an environment variable. The catalog lives in `backend/src/providers/definitions.js`, the active set is built by `backend/src/providers/index.js`, and every selected real provider is checked by `npm run check:providers` (from the repo root) or `npm run check:providers` inside `backend/`.
 
 ## Defaults
 
@@ -39,7 +39,7 @@ PUSH_PROVIDER=mock
 # Example: switch only geocoding to Nominatim
 GEOCODER_PROVIDER=nominatim
 NOMINATIM_BASE_URL=https://nominatim.openstreetmap.org
-NOMINATIM_USER_AGENT=YOURAPP/1.0 (ops@example.com)
+NOMINATIM_USER_AGENT=BhejoDost/1.0 (ops@example.com)
 ```
 
 The same variables are wired in:
@@ -69,7 +69,7 @@ npm run check:providers
 Example default output:
 
 ```text
-[providers] YOURAPP provider configuration
+[providers] BhejoDost provider configuration
 [providers] active: payment=mock (mock), sms=mock (mock), routing=haversine (local), geocoder=local (local), email=mock (mock), storage=local (local), push=mock (mock)
 PASS  payment   PAYMENT_PROVIDER=mock [mock ] mock payment gateway ready (no network call; signed mock webhooks)
 PASS  sms       SMS_PROVIDER=mock [mock ] mock SMS ready (OTPs logged and shown in the local demo UI)

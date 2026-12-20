@@ -1,4 +1,4 @@
-name: livetrack
+name: bhejodost
 
 services:
   mongo:
@@ -13,7 +13,7 @@ services:
       retries: 5
       start_period: 15s
     networks:
-      - livetrack_net
+      - bhejodost_net
 
   redis:
     image: redis:7.4-alpine
@@ -27,7 +27,7 @@ services:
       timeout: 5s
       retries: 5
     networks:
-      - livetrack_net
+      - bhejodost_net
 
   api:
     build:
@@ -39,13 +39,13 @@ services:
     environment:
       NODE_ENV: production
       PORT: 4000
-      APP_NAME: ${APP_NAME:-YOURAPP}
+      APP_NAME: ${APP_NAME:-BhejoDost}
       # Inside the Compose network, "mongo" is the service name (DNS).
-      MONGO_URI: mongodb://mongo:27017/livetrack
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev-only-change-me-livetrack-access-secret-2026-0123456789}
+      MONGO_URI: mongodb://mongo:27017/bhejodost
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev-only-change-me-bhejodost-access-secret-2026-0123456789}
       JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
-      JWT_ISSUER: ${JWT_ISSUER:-yourapp-api}
-      JWT_AUDIENCE: ${JWT_AUDIENCE:-yourapp-clients}
+      JWT_ISSUER: ${JWT_ISSUER:-bhejodost-api}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-bhejodost-clients}
       REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-7}
       BCRYPT_ROUNDS: ${BCRYPT_ROUNDS:-12}
       LOCATION_RETENTION_DAYS: ${LOCATION_RETENTION_DAYS:-7}
@@ -102,8 +102,8 @@ services:
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
-      ADMIN_NAME: ${ADMIN_NAME:-YOURAPP Admin}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@yourapp.dev}
+      ADMIN_NAME: ${ADMIN_NAME:-BhejoDost Admin}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@bhejodost.dev}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin@12345}
     depends_on:
       mongo:
@@ -113,7 +113,7 @@ services:
       redis:
         condition: service_healthy
     networks:
-      - livetrack_net
+      - bhejodost_net
 
   customer-web:
     build:
@@ -121,7 +121,7 @@ services:
       dockerfile: Dockerfile
       args:
         APP: customer
-        VITE_APP_NAME: ${VITE_APP_NAME:-YOURAPP}
+        VITE_APP_NAME: ${VITE_APP_NAME:-BhejoDost}
         # Vite bakes these values into the static bundle at build time.
         VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
         VITE_OTHER_APP_URL: ${VITE_DRIVER_APP_URL:-http://localhost:5174}
@@ -132,7 +132,7 @@ services:
       api:
         condition: service_healthy
     networks:
-      - livetrack_net
+      - bhejodost_net
 
   driver-web:
     build:
@@ -140,7 +140,7 @@ services:
       dockerfile: Dockerfile
       args:
         APP: driver
-        VITE_APP_NAME: ${VITE_APP_NAME:-YOURAPP}
+        VITE_APP_NAME: ${VITE_APP_NAME:-BhejoDost}
         VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
         VITE_OTHER_APP_URL: ${VITE_CUSTOMER_APP_URL:-http://localhost:5173}
     restart: unless-stopped
@@ -150,12 +150,12 @@ services:
       api:
         condition: service_healthy
     networks:
-      - livetrack_net
+      - bhejodost_net
 
 volumes:
   mongo_data:
   redis_data:
 
 networks:
-  livetrack_net:
+  bhejodost_net:
     driver: bridge

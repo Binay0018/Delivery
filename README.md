@@ -1,6 +1,6 @@
-# LiveTrack — Real-Time Delivery Tracking Platform
+# BhejoDost — Real-Time Delivery Tracking Platform
 
-LiveTrack is a full-stack delivery tracking platform. Customers place delivery orders, an admin assigns them to drivers, and drivers share their live GPS location so customers can watch the delivery move on a map in real time.
+BhejoDost is a full-stack delivery tracking platform. Customers place delivery orders, an admin assigns them to drivers, and drivers share their live GPS location so customers can watch the delivery move on a map in real time.
 
 It was built as a fresher full-stack portfolio project, with a focus on production-style concerns: secure authentication, role and ownership checks, a real-time layer that scales across instances, rate limiting, caching, tests, CI/CD and a deployable container stack.
 
@@ -305,7 +305,7 @@ npm run dev:driver       # http://localhost:5174
 Optional Redis for the full real-time setup:
 
 ```bash
-docker run -d --name livetrack-redis -p 6379:6379 redis:7.4
+docker run -d --name bhejodost-redis -p 6379:6379 redis:7.4
 # then set REDIS_URL=redis://127.0.0.1:6379 in .env
 ```
 

@@ -1,8 +1,8 @@
 {
-  "name": "yourapp-delivery-platform",
+  "name": "bhejodost-delivery-platform",
   "version": "1.0.0",
   "private": true,
-  "description": "Convenience scripts for the YOURAPP delivery platform monorepo (backend, frontend, deploy).",
+  "description": "Convenience scripts for the BhejoDost delivery platform monorepo (backend, frontend, deploy).",
   "scripts": {
     "dev": "npm --prefix backend run dev",
     "start": "npm --prefix backend start",

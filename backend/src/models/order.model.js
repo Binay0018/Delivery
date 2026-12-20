@@ -116,6 +116,11 @@ const dispatchSchema = new mongoose.Schema(
       default: DISPATCH_STATUS.SEARCHING,
       required: true,
     },
+    attempt: {
+      type: Number,
+      min: 1,
+      default: 1,
+    },
     wave: {
       type: Number,
       min: 0,

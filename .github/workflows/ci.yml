@@ -76,7 +76,7 @@ jobs:
       - name: Check provider configuration (mock/local defaults)
         run: npm run check:providers
         env:
-          MONGO_URI: mongodb://127.0.0.1:27017/livetrack_ci
+          MONGO_URI: mongodb://127.0.0.1:27017/bhejodost_ci
           JWT_ACCESS_SECRET: ci-only-provider-check-secret-that-is-at-least-32-chars
 
       - name: Verify two-instance Redis behavior
@@ -108,7 +108,7 @@ jobs:
       - name: Build customer and driver apps
         run: npm run build
         env:
-          VITE_APP_NAME: YOURAPP
+          VITE_APP_NAME: BhejoDost
           VITE_API_URL: http://localhost:4000
 
   docker:
@@ -149,7 +149,7 @@ jobs:
           context: ./backend
           file: ./backend/Dockerfile
           push: false
-          tags: livetrack-api:ci
+          tags: bhejodost-api:ci
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
 
@@ -158,10 +158,10 @@ jobs:
         with:
           context: frontend
           push: false
-          tags: livetrack-customer:ci
+          tags: bhejodost-customer:ci
           build-args: |
             APP=customer
-            VITE_APP_NAME=YOURAPP
+            VITE_APP_NAME=BhejoDost
             VITE_API_URL=http://localhost:4000
             VITE_OTHER_APP_URL=http://localhost:5174
           cache-from: type=gha,scope=customer
@@ -172,10 +172,10 @@ jobs:
         with:
           context: frontend
           push: false
-          tags: livetrack-driver:ci
+          tags: bhejodost-driver:ci
           build-args: |
             APP=driver
-            VITE_APP_NAME=YOURAPP
+            VITE_APP_NAME=BhejoDost
             VITE_API_URL=http://localhost:4000
             VITE_OTHER_APP_URL=http://localhost:5173
           cache-from: type=gha,scope=driver

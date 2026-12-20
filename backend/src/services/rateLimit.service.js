@@ -9,7 +9,7 @@ import { idOf } from '../utils/ids.js';
  * requests cannot create a counter without a TTL. When Redis is unavailable,
  * the same contract is implemented with an in-memory Map.
  */
-const PREFIX = `livetrack:${env.NODE_ENV}:ratelimit:`;
+const PREFIX = `bhejodost:${env.NODE_ENV}:ratelimit:`;
 const MEMORY_SWEEP_THRESHOLD = 5000;
 
 const memory = new Map();

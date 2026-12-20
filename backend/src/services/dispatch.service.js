@@ -153,8 +153,11 @@ export async function dispatchOrder({
     );
   }
 
+  const attempt = order.dispatch?.attempt || 1;
+
   const pendingOffers = await DriverOffer.find({
     order: order._id,
+    attempt,
     status: OFFER_STATUS.PENDING,
     expiresAt: { $gt: now },
   }).populate(OFFER_POPULATE);
@@ -167,7 +170,7 @@ export async function dispatchOrder({
     };
   }
 
-  const previouslyOffered = await DriverOffer.distinct('driver', { order: order._id });
+  const previouslyOffered = await DriverOffer.distinct('driver', { order: order._id, attempt });
   const candidates = await findNearbyDrivers({
     order,
     now,
@@ -220,6 +223,7 @@ export async function dispatchOrder({
         order: order._id,
         driver: candidate.driver,
         distanceMeters: candidate.distanceMeters,
+        attempt,
         wave,
         expiresAt,
         status: OFFER_STATUS.PENDING,
@@ -607,8 +611,9 @@ export async function retryOrderDispatch({ actor, orderId, now = new Date() }) {
     );
   }
 
-  // Reset offered-driver list so a fresh search can consider drivers again.
-  await DriverOffer.deleteMany({ order: order._id });
+  // Keep all offers for audit/history; increment attempt so exclusion is scoped
+  // to the current attempt only.
+  const nextAttempt = (order.dispatch?.attempt || 1) + 1;
 
   const updated = await Order.findOneAndUpdate(
     { _id: order._id, status: ORDER_STATUS.NO_DRIVER_FOUND, driver: null },
@@ -616,6 +621,7 @@ export async function retryOrderDispatch({ actor, orderId, now = new Date() }) {
       $set: {
         status: ORDER_STATUS.PENDING,
         'dispatch.status': DISPATCH_STATUS.SEARCHING,
+        'dispatch.attempt': nextAttempt,
         'dispatch.nextAttemptAt': null,
         'dispatch.exhaustedAt': null,
         'dispatch.wave': 0,
@@ -625,7 +631,7 @@ export async function retryOrderDispatch({ actor, orderId, now = new Date() }) {
           status: ORDER_STATUS.PENDING,
           changedBy: actor._id ?? actor.id,
           changedAt: now,
-          note: 'Customer requested dispatch retry',
+          note: `Dispatch retry requested (attempt ${nextAttempt})`,
         },
       },
     },
@@ -640,6 +646,32 @@ export async function retryOrderDispatch({ actor, orderId, now = new Date() }) {
   emitOrderUpdated('dispatch_retried', updated, actor._id ?? actor.id);
 
   return dispatchOrder({ orderId: order._id, now });
+}
+
+export async function cancelPendingOffersForDriver({ driverId, reason = 'Driver went offline', now = new Date() }) {
+  const pending = await DriverOffer.find({
+    driver: driverId,
+    status: OFFER_STATUS.PENDING,
+  }).select('_id order');
+
+  const affectedOrderIds = new Set();
+  for (const offer of pending) {
+    const cancelled = await DriverOffer.findOneAndUpdate(
+      { _id: offer._id, status: OFFER_STATUS.PENDING },
+      { $set: { status: OFFER_STATUS.CANCELLED, respondedAt: now, declineReason: reason } },
+      { returnDocument: 'after', runValidators: true },
+    ).populate(OFFER_POPULATE);
+    if (cancelled) {
+      emitOfferUpdated('cancelled', cancelled);
+      affectedOrderIds.add(idOf(cancelled.order));
+    }
+  }
+
+  for (const orderId of affectedOrderIds) {
+    await maybeDispatchNextWave(orderId, now);
+  }
+
+  return { cancelledCount: affectedOrderIds.size };
 }
 
 export async function sweepExpiredOffers({ now = new Date(), limit = 200 } = {}) {

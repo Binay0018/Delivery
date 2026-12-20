@@ -3,6 +3,7 @@ import { TRACKABLE_ORDER_STATUSES } from '../constants/orderStatus.js';
 import { ROLES } from '../constants/roles.js';
 import { ORDER_EVENT_NAMES, orderEvents } from '../events/orderEvents.js';
 import { DriverLocation } from '../models/driverLocation.model.js';
+import { DriverProfile } from '../models/driverProfile.model.js';
 import { LocationPing } from '../models/locationPing.model.js';
 import { Order } from '../models/order.model.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -129,6 +130,18 @@ export async function recordDriverLocation({ actor, orderId, input }) {
       },
     },
     { upsert: true, runValidators: true, setDefaultsOnInsert: true },
+  );
+
+  // Keep dispatch profile location fresh ($nearSphere uses DriverProfile.location).
+  await DriverProfile.updateOne(
+    { user: actor._id },
+    {
+      $set: {
+        location,
+        locationUpdatedAt: recordedAt,
+        accuracyMeters: optionalFields.accuracyMeters,
+      },
+    },
   );
 
   const serialized = serializeLocationPing(ping);

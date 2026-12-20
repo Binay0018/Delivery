@@ -12,7 +12,7 @@ import { DriverProfile } from '../models/driverProfile.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import { idOf, sameId } from '../utils/ids.js';
 import { deleteObject, readObject, storeObject } from './storage.service.js';
-import { dispatchOrder } from './dispatch.service.js';
+import { dispatchOrder, cancelPendingOffersForDriver } from './dispatch.service.js';
 import { ORDER_STATUS } from '../constants/orderStatus.js';
 import { Order } from '../models/order.model.js';
 
@@ -403,6 +403,14 @@ export async function updateDriverAvailability({ actor, input }) {
     },
     { returnDocument: 'after', runValidators: true },
   );
+
+  await cancelPendingOffersForDriver({
+    driverId: actor._id,
+    reason: 'Driver went offline',
+    now,
+  }).catch((error) => {
+    console.warn('[dispatch] failed to cancel offers on offline:', error?.message || error);
+  });
 
   emitDriverUpdated('availability', updated);
   return serializeDriverProfile(updated);

@@ -2,17 +2,17 @@
 // dotenv does NOT override existing process.env values, so these win over .env.
 process.env.NODE_ENV = 'test';
 process.env.PORT = '4000';
-process.env.APP_NAME = 'YOURAPP';
+process.env.APP_NAME = 'BhejoDost';
 
 // Tests drop and recreate data, so they only ever use an explicit *_test database.
 process.env.MONGO_URI =
-  process.env.TEST_MONGO_URI || 'mongodb://127.0.0.1:27017/yourapp_test';
+  process.env.TEST_MONGO_URI || 'mongodb://127.0.0.1:27017/bhejodost_test';
 
 process.env.JWT_ACCESS_SECRET =
   'test-only-access-secret-that-is-at-least-32-characters-long';
 process.env.JWT_ACCESS_EXPIRES_IN = '15m';
-process.env.JWT_ISSUER = 'livetrack-api';
-process.env.JWT_AUDIENCE = 'livetrack-test-clients';
+process.env.JWT_ISSUER = 'bhejodost-api';
+process.env.JWT_AUDIENCE = 'bhejodost-test-clients';
 process.env.REFRESH_TOKEN_TTL_DAYS = '7';
 process.env.BCRYPT_ROUNDS = '4'; // fast hashing in tests only
 

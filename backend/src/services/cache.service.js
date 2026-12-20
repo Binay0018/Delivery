@@ -10,7 +10,7 @@ import { getRedisClient } from '../config/redis.js';
  * Caching is deliberately best-effort: a cache failure must never fail the
  * request. Callers always retain the database path.
  */
-const PREFIX = `livetrack:${env.NODE_ENV}:cache:`;
+const PREFIX = `bhejodost:${env.NODE_ENV}:cache:`;
 const MEMORY_SWEEP_THRESHOLD = 1000;
 
 const memory = new Map();

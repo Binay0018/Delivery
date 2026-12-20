@@ -38,7 +38,7 @@ jobs:
         id: meta-api
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ steps.owner.outputs.name }}/livetrack-api
+          images: ghcr.io/${{ steps.owner.outputs.name }}/bhejodost-api
           tags: |
             type=ref,event=tag
             type=sha
@@ -59,7 +59,7 @@ jobs:
         id: meta-customer
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ steps.owner.outputs.name }}/livetrack-customer
+          images: ghcr.io/${{ steps.owner.outputs.name }}/bhejodost-customer
           tags: |
             type=ref,event=tag
             type=sha
@@ -75,7 +75,7 @@ jobs:
           labels: ${{ steps.meta-customer.outputs.labels }}
           build-args: |
             APP=customer
-            VITE_APP_NAME=${{ vars.VITE_APP_NAME || 'YOURAPP' }}
+            VITE_APP_NAME=${{ vars.VITE_APP_NAME || 'BhejoDost' }}
             VITE_API_URL=${{ vars.VITE_API_URL || 'http://localhost:4000' }}
             VITE_OTHER_APP_URL=${{ vars.VITE_DRIVER_APP_URL || 'http://localhost:5174' }}
           cache-from: type=gha,scope=customer
@@ -85,7 +85,7 @@ jobs:
         id: meta-driver
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ steps.owner.outputs.name }}/livetrack-driver
+          images: ghcr.io/${{ steps.owner.outputs.name }}/bhejodost-driver
           tags: |
             type=ref,event=tag
             type=sha
@@ -101,7 +101,7 @@ jobs:
           labels: ${{ steps.meta-driver.outputs.labels }}
           build-args: |
             APP=driver
-            VITE_APP_NAME=${{ vars.VITE_APP_NAME || 'YOURAPP' }}
+            VITE_APP_NAME=${{ vars.VITE_APP_NAME || 'BhejoDost' }}
             VITE_API_URL=${{ vars.VITE_API_URL || 'http://localhost:4000' }}
             VITE_OTHER_APP_URL=${{ vars.VITE_CUSTOMER_APP_URL || 'http://localhost:5173' }}
           cache-from: type=gha,scope=driver

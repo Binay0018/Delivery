@@ -18,7 +18,7 @@ import { io as createClient } from 'socket.io-client';
  * VERIFY_MONGO_URI (database name must end in "_verify"), VERIFY_REDIS_URL,
  * VERIFY_PORT_A, and VERIFY_PORT_B.
  */
-const VERIFY_DB = 'livetrack_redis_verify';
+const VERIFY_DB = 'bhejodost_redis_verify';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const mongoUri =
@@ -50,8 +50,8 @@ Object.assign(process.env, {
   MONGO_URI: mongoUri,
   JWT_ACCESS_SECRET: jwtSecret,
   JWT_ACCESS_EXPIRES_IN: '15m',
-  JWT_ISSUER: 'livetrack-api',
-  JWT_AUDIENCE: 'livetrack-clients',
+  JWT_ISSUER: 'bhejodost-api',
+  JWT_AUDIENCE: 'bhejodost-clients',
   REFRESH_TOKEN_TTL_DAYS: '7',
   BCRYPT_ROUNDS: '4',
   REDIS_URL: redisUrl,

@@ -1,9 +1,9 @@
 {
-  "name": "yourapp-frontend",
+  "name": "bhejodost-frontend",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Customer and driver web apps for the YOURAPP delivery platform (React + Vite + Leaflet)",
+  "description": "Customer and driver web apps for the BhejoDost delivery platform (React + Vite + Leaflet)",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },

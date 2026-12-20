@@ -351,7 +351,7 @@ describe('Pricing catalog, fare calculation, geocoding and quotes', () => {
       clearExternalHttpCache();
       const provider = createNominatimGeocoderProvider({
         NOMINATIM_BASE_URL: 'https://nominatim.example',
-        NOMINATIM_USER_AGENT: 'YOURAPP/1.0 (ops@example.com)',
+        NOMINATIM_USER_AGENT: 'BhejoDost/1.0 (ops@example.com)',
       });
 
       const first = await provider.search('MG Road', { limit: 3 });
@@ -361,7 +361,7 @@ describe('Pricing catalog, fare calculation, geocoding and quotes', () => {
       expect(calls[0].url).toContain('/search?');
       expect(calls[0].url).toContain('countrycodes=in');
       expect(calls[0].url).toContain('limit=3');
-      expect(calls[0].headers['User-Agent']).toBe('YOURAPP/1.0 (ops@example.com)');
+      expect(calls[0].headers['User-Agent']).toBe('BhejoDost/1.0 (ops@example.com)');
       expect(first).toEqual(cached);
       expect(first[0]).toMatchObject({
         id: '101',

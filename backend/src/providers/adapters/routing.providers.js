@@ -51,7 +51,7 @@ export function createOsrmRoutingProvider(config) {
 
   const headers = {
     Accept: 'application/json',
-    'User-Agent': `${config.APP_NAME || 'YOURAPP'}/1.0 (delivery routing)`,
+    'User-Agent': `${config.APP_NAME || 'BhejoDost'}/1.0 (delivery routing)`,
   };
 
   return {
@@ -66,7 +66,7 @@ export function createOsrmRoutingProvider(config) {
       const response = await requestExternal(url, {
         headers: {
           ...headers,
-          'User-Agent': `${config.APP_NAME || 'YOURAPP'}/1.0 (routing provider check)`,
+          'User-Agent': `${config.APP_NAME || 'BhejoDost'}/1.0 (routing provider check)`,
         },
         timeoutMs: 7000,
         retries: 1,

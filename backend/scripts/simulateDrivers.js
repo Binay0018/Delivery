@@ -18,7 +18,7 @@
  * Environment:
  *   SIMULATE_API_URL            default http://localhost:4000
  *   SIMULATE_DRIVER_COUNT       default 2
- *   SIMULATE_DRIVER_EMAILS      comma-separated override (driver1@yourapp.dev,...)
+ *   SIMULATE_DRIVER_EMAILS      comma-separated override (driver1@bhejodost.dev,...)
  *   SIMULATE_DRIVER_PASSWORD    default Driver@12345
  *   SIMULATE_ADMIN_EMAIL / SIMULATE_ADMIN_PASSWORD
  *   SIMULATE_AUTO_ASSIGN=true   optional round-robin assignment of pending orders
@@ -40,7 +40,7 @@ const DEFAULT_DRIVER_PASSWORD = 'Driver@12345';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function printHelp() {
-  console.log(`Driver simulator (YOURAPP)
+  console.log(`Driver simulator (BhejoDost)
 
 Options:
   --once              Run one tick, then exit.
@@ -57,8 +57,8 @@ Environment overrides:
   SIMULATE_MAX_TICKS
 
 Demo driver accounts (created on first run if missing):
-  driver1@yourapp.dev / Driver@12345
-  driver2@yourapp.dev / Driver@12345`);
+  driver1@bhejodost.dev / Driver@12345
+  driver2@bhejodost.dev / Driver@12345`);
 }
 
 function parseCli(argv) {
@@ -148,7 +148,7 @@ function buildDriverSpecs() {
   const emails =
     emailOverride.length > 0
       ? emailOverride
-      : Array.from({ length: count }, (_, index) => `driver${index + 1}@yourapp.dev`);
+      : Array.from({ length: count }, (_, index) => `driver${index + 1}@bhejodost.dev`);
 
   const password = process.env.SIMULATE_DRIVER_PASSWORD || DEFAULT_DRIVER_PASSWORD;
 

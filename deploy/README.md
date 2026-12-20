@@ -1,4 +1,4 @@
-# YOURAPP cloud deployment runbook
+# BhejoDost cloud deployment runbook
 
 This directory contains a provider-agnostic production deployment for a single Ubuntu/Debian VM:
 
@@ -7,7 +7,7 @@ This directory contains a provider-agnostic production deployment for a single U
 - `vm-setup.sh` — one-time VM bootstrap (Docker Engine + Compose plugin, deploy user, UFW rules, deploy directory).
 - `deploy.sh` — server-side pull/start/wait/smoke-check script, also invoked by GitHub Actions over SSH.
 - `backup.sh` — nightly compressed `mongodump` with retention and archive validation.
-- `.env.production.example` — template for `/opt/livetrack/.env.production` (copy on the server and `chmod 600`; never commit the real file).
+- `.env.production.example` — template for `/opt/bhejodost/.env.production` (copy on the server and `chmod 600`; never commit the real file).
 
 For concepts, architecture diagrams, Q&A, trade-offs, and failure modes, see the **Day 6**, **Phase 0**, and **Phase 1** sections of [`../docs/INTERVIEW_GUIDE.md`](../docs/INTERVIEW_GUIDE.md). Provider defaults, env vars, and where to obtain real credentials are documented in [`../docs/PROVIDERS.md`](../docs/PROVIDERS.md).
 
@@ -31,7 +31,7 @@ scp deploy/vm-setup.sh ubuntu@VM_IP:/tmp/vm-setup.sh
 ssh ubuntu@VM_IP 'sudo bash /tmp/vm-setup.sh'
 ```
 
-The script defaults `DEPLOY_USER` to the invoking sudo user (`ubuntu`) and `DEPLOY_PATH` to `/opt/livetrack`; override them with `sudo env DEPLOY_USER=... DEPLOY_PATH=... bash /tmp/vm-setup.sh` if needed.
+The script defaults `DEPLOY_USER` to the invoking sudo user (`ubuntu`) and `DEPLOY_PATH` to `/opt/bhejodost`; override them with `sudo env DEPLOY_USER=... DEPLOY_PATH=... bash /tmp/vm-setup.sh` if needed.
 
 Log out and back in so the deploy user picks up the `docker` group. The deploy user can run Docker, which is root-equivalent on the host, so protect its SSH key.
 
@@ -42,9 +42,9 @@ Add the dedicated deploy public key to `~/.ssh/authorized_keys` for the deploy u
 Copy the template to the server and fill it in there:
 
 ```bash
-scp deploy/.env.production.example ubuntu@VM_IP:/opt/livetrack/.env.production
+scp deploy/.env.production.example ubuntu@VM_IP:/opt/bhejodost/.env.production
 ssh ubuntu@VM_IP
-cd /opt/livetrack
+cd /opt/bhejodost
 chmod 600 .env.production
 # Generate URL-safe secrets:
 openssl rand -hex 24   # use for MONGO_ROOT_PASSWORD
@@ -56,11 +56,11 @@ nano .env.production
 
 Important values:
 
-- `APP_NAME` is the backend product display name (default `YOURAPP`); the frontend name is baked into the images from the `VITE_APP_NAME` repository variable.
-- `GHCR_OWNER` must be the lowercase GitHub user/org that owns the published packages (`ghcr.io/<owner>/livetrack-*`; the repository/image names keep their Day 6 technical identifiers).
+- `APP_NAME` is the backend product display name (default `BhejoDost`); the frontend name is baked into the images from the `VITE_APP_NAME` repository variable.
+- `GHCR_OWNER` must be the lowercase GitHub user/org that owns the published packages (`ghcr.io/<owner>/bhejodost-*`; the repository/image names keep their Day 6 technical identifiers).
 - `MONGO_ROOT_PASSWORD` must be URL-safe (hex is ideal) because it is embedded in `MONGO_URI`.
 - `API_DOMAIN`, `CUSTOMER_DOMAIN`, `DRIVER_DOMAIN`, and `ACME_EMAIL` must be real public values for this target.
-- `ADMIN_*` credentials are used by the one-time admin seed command; `ADMIN_NAME` defaults to `YOURAPP Admin`.
+- `ADMIN_*` credentials are used by the one-time admin seed command; `ADMIN_NAME` defaults to `BhejoDost Admin`.
 - `QUOTE_TTL_SECONDS` (default `900`) controls how long a customer's single-use fare quote stays valid before the booking UI must request a fresh estimate.
 - Provider variables default to mock/local implementations in `.env.production.example`; keep them until you intentionally connect a real provider, then add only that provider's credentials. Run `docker compose --env-file .env.production -f docker-compose.prod.yml exec api npm run check:providers` after changing providers.
 - Keep `COOKIE_SECURE=true` and `TRUST_PROXY=true` (already set in the Compose file); the API is behind HTTPS Caddy, and rate limiting keys use `X-Forwarded-For` correctly only when proxy trust is configured.
@@ -71,7 +71,7 @@ Important values:
 
 | Variable | Example |
 |---|---|
-| `VITE_APP_NAME` | `YOURAPP` |
+| `VITE_APP_NAME` | `BhejoDost` |
 | `VITE_API_URL` | `https://api.example.com` |
 | `VITE_CUSTOMER_APP_URL` | `https://app.example.com` |
 | `VITE_DRIVER_APP_URL` | `https://driver.example.com` |
@@ -82,7 +82,7 @@ Important values:
 |---|---|
 | `DEPLOY_HOST` | VM public hostname or IP (must match the host key in `DEPLOY_KNOWN_HOSTS`) |
 | `DEPLOY_USER` | SSH user on the VM, e.g. `ubuntu` |
-| `DEPLOY_PATH` | Absolute deploy directory, e.g. `/opt/livetrack` |
+| `DEPLOY_PATH` | Absolute deploy directory, e.g. `/opt/bhejodost` |
 | `DEPLOY_SSH_KEY` | Private key whose public key is in the deploy user's `authorized_keys` |
 | `DEPLOY_KNOWN_HOSTS` | Verified `ssh-keyscan -H "$DEPLOY_HOST"` output |
 | `GHCR_PULL_TOKEN` | PAT with `read:packages` (optional only if all three GHCR packages are public) |
@@ -108,7 +108,7 @@ If a smoke check fails, the workflow fails. Roll back by running the deploy work
 
 ```bash
 ssh ubuntu@VM_IP
-cd /opt/livetrack
+cd /opt/bhejodost
 docker compose --env-file .env.production -f docker-compose.prod.yml exec api npm run seed:admin
 ```
 
@@ -119,17 +119,17 @@ The API image is built from `backend/` and includes `scripts/seedAdmin.js` at `/
 Run `backup.sh` from cron as a user allowed to run Docker (prefer root cron with restricted log file permissions):
 
 ```bash
-cd /opt/livetrack
+cd /opt/bhejodost
 BACKUP_RETENTION_DAYS=14 ./backup.sh
 ```
 
 Example root crontab entry:
 
 ```cron
-15 2 * * * cd /opt/livetrack && BACKUP_RETENTION_DAYS=14 ./backup.sh >> /var/log/livetrack-backup.log 2>&1
+15 2 * * * cd /opt/bhejodost && BACKUP_RETENTION_DAYS=14 ./backup.sh >> /var/log/bhejodost-backup.log 2>&1
 ```
 
-Backups are written to `/opt/livetrack/backups/mongodump-<UTC>.archive.gz` (mode 600). Test restores into a temporary database before relying on them, and copy or sync backups off the VM. Also enable VM disk or provider volume snapshots for Redis AOF and Caddy certificate data, or use managed MongoDB/Redis services for production-grade PITR/HA.
+Backups are written to `/opt/bhejodost/backups/mongodump-<UTC>.archive.gz` (mode 600). Test restores into a temporary database before relying on them, and copy or sync backups off the VM. Also enable VM disk or provider volume snapshots for Redis AOF and Caddy certificate data, or use managed MongoDB/Redis services for production-grade PITR/HA.
 
 ## 8. Operations and hardening notes
 

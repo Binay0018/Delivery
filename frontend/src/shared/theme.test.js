@@ -8,10 +8,10 @@ import { THEME, applyTheme } from './theme.js';
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 describe('frontend branding and theme', () => {
-  it('falls back to YOURAPP when VITE_APP_NAME is absent or blank', () => {
-    expect(DEFAULT_APP_NAME).toBe('YOURAPP');
-    expect(resolveAppName(undefined)).toBe('YOURAPP');
-    expect(resolveAppName('   ')).toBe('YOURAPP');
+  it('falls back to BhejoDost when VITE_APP_NAME is absent or blank', () => {
+    expect(DEFAULT_APP_NAME).toBe('BhejoDost');
+    expect(resolveAppName(undefined)).toBe('BhejoDost');
+    expect(resolveAppName('   ')).toBe('BhejoDost');
     expect(resolveAppName(' Acme ')).toBe('Acme');
   });
 

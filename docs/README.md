@@ -1,8 +1,8 @@
-# YOURAPP — delivery platform
+# BhejoDost — delivery platform
 
-> Working product name: **YOURAPP** (configurable). Rename it in one place per side: `APP_NAME` on the backend and `VITE_APP_NAME` on the frontend.
+> Working product name: **BhejoDost** (configurable). Rename it in one place per side: `APP_NAME` on the backend and `VITE_APP_NAME` on the frontend.
 
-YOURAPP is a Porter-style on-demand delivery platform built in phases: customer and driver web apps, a real-time API, optional Redis, mock/local providers by default, and a provider-agnostic cloud deployment path. The current phase is **Phase 1: vehicle catalog, server-authoritative fares, geocoding and the customer booking UI**.
+BhejoDost is a Porter-style on-demand delivery platform built in phases: customer and driver web apps, a real-time API, optional Redis, mock/local providers by default, and a provider-agnostic cloud deployment path. The current phase is **Phase 1: vehicle catalog, server-authoritative fares, geocoding and the customer booking UI**.
 
 ## Repository layout
 
@@ -67,7 +67,7 @@ npm run dev:driver     # http://localhost:5174
 npm run simulate:drivers   # optional: demo drivers move assigned orders without phones
 ```
 
-Default local admin credentials from `backend/.env.example`: `admin@yourapp.dev` / `Admin@12345`. Demo drivers created by the simulator default to `driver1@yourapp.dev` / `Driver@12345` and `driver2@yourapp.dev` / `Driver@12345`.
+Default local admin credentials from `backend/.env.example`: `admin@bhejodost.dev` / `Admin@12345`. Demo drivers created by the simulator default to `driver1@bhejodost.dev` / `Driver@12345` and `driver2@bhejodost.dev` / `Driver@12345`.
 
 ### Option B — Docker Compose (API + MongoDB + Redis + web apps)
 
@@ -149,8 +149,8 @@ Fares use integer paise internally: `base + distance beyond included km + time c
 
 ## Branding
 
-- **Backend:** `APP_NAME` in `backend/.env` (default `YOURAPP`), exposed through `backend/src/config/branding.js` and used in logs, seed defaults, notifications, and emails.
-- **Frontend:** `VITE_APP_NAME` (default `YOURAPP` in `frontend/src/shared/branding.js`), with one theme file `frontend/src/shared/theme.js` for logo mark and colors; `index.html` titles/meta use the `%APP_NAME%` placeholder injected by `frontend/vite.branding.js`.
+- **Backend:** `APP_NAME` in `backend/.env` (default `BhejoDost`), exposed through `backend/src/config/branding.js` and used in logs, seed defaults, notifications, and emails.
+- **Frontend:** `VITE_APP_NAME` (default `BhejoDost` in `frontend/src/shared/branding.js`), with one theme file `frontend/src/shared/theme.js` for logo mark and colors; `index.html` titles/meta use the `%APP_NAME%` placeholder injected by `frontend/vite.branding.js`.
 - **Docker/CI:** `VITE_APP_NAME` is a Vite build arg; rebuild frontend images after changing it. In production, set the `VITE_APP_NAME` GitHub repository variable before publishing images.
 - `backend/.env.example`, `docker-compose.yml`, `deploy/.env.production.example`, and the Zod env schema all include the provider variables.
 

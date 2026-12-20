@@ -1,6 +1,6 @@
-# YOURAPP — README & Interview Guide
+# BhejoDost — README & Interview Guide
 
-YOURAPP (working name; configurable via `APP_NAME` / `VITE_APP_NAME`) is a real-time delivery tracking platform built in **6 days × 2 hours/day** (Days 1–5 core build, Day 6 cloud deployment) as a fresher full-stack portfolio project.
+BhejoDost (working name; configurable via `APP_NAME` / `VITE_APP_NAME`) is a real-time delivery tracking platform built in **6 days × 2 hours/day** (Days 1–5 core build, Day 6 cloud deployment) as a fresher full-stack portfolio project.
 
 **Stack:** React + Vite (customer and driver apps), Node.js + Express, MongoDB, Socket.io, Redis, Docker + Docker Compose, Leaflet/OpenStreetMap, JWT auth, Zod, Jest, GitHub Actions.
 
@@ -148,13 +148,13 @@ Notes:
 
 | Variable | Purpose | Default / example |
 |---|---|---|
-| `APP_NAME` | Backend product display name (one place for backend branding) | `YOURAPP` |
+| `APP_NAME` | Backend product display name (one place for backend branding) | `BhejoDost` |
 | `NODE_ENV` | Runtime mode | `development` |
 | `PORT` | API port | `4000` |
-| `MONGO_URI` | MongoDB connection string | `mongodb://127.0.0.1:27017/livetrack` (Compose overrides to `mongo:27017`) |
+| `MONGO_URI` | MongoDB connection string | `mongodb://127.0.0.1:27017/bhejodost` (Compose overrides to `mongo:27017`) |
 | `JWT_ACCESS_SECRET` | HMAC secret for access tokens (min 32 chars) | dev-only example in `backend/.env.example` |
 | `JWT_ACCESS_EXPIRES_IN` | Access token lifetime | `15m` |
-| `JWT_ISSUER` / `JWT_AUDIENCE` | `iss` / `aud` claims, verified on every request | `yourapp-api` / `yourapp-clients` |
+| `JWT_ISSUER` / `JWT_AUDIENCE` | `iss` / `aud` claims, verified on every request | `bhejodost-api` / `bhejodost-clients` |
 | `REFRESH_TOKEN_TTL_DAYS`, `BCRYPT_ROUNDS` | Refresh token lifetime and bcrypt cost | `7`, `12` |
 | `LOCATION_RETENTION_DAYS`, `NOTIFICATION_RETENTION_DAYS` | MongoDB TTL retention | `7`, `30` |
 | `REDIS_URL`, `REDIS_REQUIRED`, `REDIS_CONNECT_TIMEOUT_MS` | Optional Redis + fail/degrade policy | blank, `false`, `3000` |
@@ -168,8 +168,8 @@ Notes:
 | `STORAGE_PROVIDER` | Storage: `local` or `s3` | `local` |
 | `PUSH_PROVIDER` | Web Push: `mock` or `webpush` | `mock` |
 | Provider credential/base-URL variables | Real provider credentials required only when that real provider is selected; see `docs/PROVIDERS.md` | blank (never commit real values) |
-| `VITE_APP_NAME` (frontend build arg) | Frontend product display name (single source for UI titles/logo mark) | `YOURAPP` |
-| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Seed script only | `YOURAPP Admin`, `admin@yourapp.dev`, dev password example |
+| `VITE_APP_NAME` (frontend build arg) | Frontend product display name (single source for UI titles/logo mark) | `BhejoDost` |
+| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Seed script only | `BhejoDost Admin`, `admin@bhejodost.dev`, dev password example |
 
 ### 4. API reference
 
@@ -303,7 +303,7 @@ Every error has the same shape:
 
 #### Automated tests
 
-MongoDB must be running locally on `127.0.0.1:27017` (already running as a Windows service in this workspace). The test suite uses its own database, `livetrack_test`, drops it between test files, and refuses to run unless the database name ends with `_test`.
+MongoDB must be running locally on `127.0.0.1:27017` (already running as a Windows service in this workspace). The test suite uses its own database, `bhejodost_test`, drops it between test files, and refuses to run unless the database name ends with `_test`.
 
 ```powershell
 npm test
@@ -321,9 +321,9 @@ That was the Day 1 baseline. After Day 2 the full suite is **4 suites / 35 tests
 If you do not have MongoDB installed locally, start a throwaway one:
 
 ```powershell
-docker run --rm -d --name livetrack-test-mongo -p 27017:27017 mongo:8.0
+docker run --rm -d --name bhejodost-test-mongo -p 27017:27017 mongo:8.0
 npm test
-docker stop livetrack-test-mongo
+docker stop bhejodost-test-mongo
 ```
 
 What the tests cover:
@@ -374,7 +374,7 @@ try {
 }
 
 # 6. Login as the seeded admin
-$adminBody = @{ email = 'admin@yourapp.dev'; password = 'Admin@12345' } | ConvertTo-Json
+$adminBody = @{ email = 'admin@bhejodost.dev'; password = 'Admin@12345' } | ConvertTo-Json
 $admin = Invoke-RestMethod -Method Post -Uri "$base/auth/login" `
   -ContentType 'application/json' -Body $adminBody
 $adminHeaders = @{ Authorization = "Bearer $($admin.data.accessToken)" }
@@ -401,8 +401,8 @@ docker compose down -v
 
 ```powershell
 # Inside the Compose network:
-docker compose exec mongo mongosh livetrack --eval "db.users.find({}, { name: 1, email: 1, role: 1, passwordHash: 1 }).pretty()"
-docker compose exec mongo mongosh livetrack --eval "db.refreshtokens.find({}, { tokenHash: 1, familyId: 1, revokedAt: 1, expiresAt: 1 }).pretty()"
+docker compose exec mongo mongosh bhejodost --eval "db.users.find({}, { name: 1, email: 1, role: 1, passwordHash: 1 }).pretty()"
+docker compose exec mongo mongosh bhejodost --eval "db.refreshtokens.find({}, { tokenHash: 1, familyId: 1, revokedAt: 1, expiresAt: 1 }).pretty()"
 ```
 
 You should see `passwordHash` as a bcrypt string (e.g. `$2b$12$...`) and `tokenHash` as a 64-character SHA-256 hex string, never the raw refresh token.
@@ -438,8 +438,8 @@ Do **not** commit:
 ```mermaid
 flowchart LR
     Client["curl / Postman / future React apps"] -->|"host port 4000"| API["api (Express 5, Node 24)"]
-    subgraph Net["livetrack_net (user-defined Docker bridge network)"]
-        API -->|"mongodb://mongo:27017/livetrack"| Mongo[("mongo (MongoDB 8)")]
+    subgraph Net["bhejodost_net (user-defined Docker bridge network)"]
+        API -->|"mongodb://mongo:27017/bhejodost"| Mongo[("mongo (MongoDB 8)")]
         API -->|"redis://redis:6379 (Day 4: adapter, cache, limits)"| Redis[("redis (Redis 7.4)")]
         Mongo --- Vol1[("volume: mongo_data")]
         Redis --- Vol2[("volume: redis_data")]
@@ -662,8 +662,8 @@ Each concept is explained first in plain language, then at interview depth.
 **Simply:** Compose starts several containers on one private network. Containers talk to each other using **service names** as hostnames. Only ports you publish are reachable from your laptop.
 
 **In depth:**
-- Compose creates a user-defined bridge network, `livetrack_net`. Docker's embedded DNS lets the API resolve `mongo` and `redis` to their container IPs.
-- Inside the API container, `MONGO_URI` is `mongodb://mongo:27017/livetrack`. On the host, local development `backend/.env` uses `mongodb://127.0.0.1:27017/livetrack`. Same code, different config.
+- Compose creates a user-defined bridge network, `bhejodost_net`. Docker's embedded DNS lets the API resolve `mongo` and `redis` to their container IPs.
+- Inside the API container, `MONGO_URI` is `mongodb://mongo:27017/bhejodost`. On the host, local development `backend/.env` uses `mongodb://127.0.0.1:27017/bhejodost`. Same code, different config.
 - **`ports` vs internal network:** `api` publishes `${PORT:-4000}:4000` (host port → container port). `mongo` and `redis` publish nothing. That is deliberate: databases should not be publicly exposed, and not publishing 27017 avoids a conflict with the MongoDB service already running on this machine.
 - **Volumes:** `mongo_data` mounts at `/data/db`, `redis_data` at `/data`. Containers can be recreated without losing data. `docker compose down` keeps volumes; `docker compose down -v` deletes them.
 - **`depends_on` with `condition: service_healthy`:** the API starts only after MongoDB and Redis health checks pass. A plain `depends_on` only waits for container start, not readiness. Health checks: `mongosh --eval "db.adminCommand('ping').ok"` and `redis-cli ping`. The API image has its own `HEALTHCHECK` calling `/api/v1/health`.
@@ -708,7 +708,7 @@ Each concept is explained first in plain language, then at interview depth.
 
 **Sample answer:**
 
-"A VM virtualizes hardware and runs its own guest kernel, so it is heavier and more strongly isolated. A container is an isolated process using Linux namespaces and cgroups on the shared host kernel, so it starts fast and is small, but the kernel is a shared security boundary — hence non-root users, minimal images, and no secrets baked into layers. In Compose, all services join the user-defined bridge network `livetrack_net`. Docker's embedded DNS resolves service names, so the API connects to `mongo:27017`; on the host, local dev connects to `127.0.0.1:27017`. Only port 4000 is published for the API. I intentionally did not publish 27017 or 6379 because databases should stay on the private network, and it also avoids conflicting with the MongoDB already installed on this machine. Health checks plus `depends_on: condition: service_healthy` control startup order, and named volumes persist database files. This is a dev stack; production would add authentication, TLS, secrets management, and likely a managed database."
+"A VM virtualizes hardware and runs its own guest kernel, so it is heavier and more strongly isolated. A container is an isolated process using Linux namespaces and cgroups on the shared host kernel, so it starts fast and is small, but the kernel is a shared security boundary — hence non-root users, minimal images, and no secrets baked into layers. In Compose, all services join the user-defined bridge network `bhejodost_net`. Docker's embedded DNS resolves service names, so the API connects to `mongo:27017`; on the host, local dev connects to `127.0.0.1:27017`. Only port 4000 is published for the API. I intentionally did not publish 27017 or 6379 because databases should stay on the private network, and it also avoids conflicting with the MongoDB already installed on this machine. Health checks plus `depends_on: condition: service_healthy` control startup order, and named volumes persist database files. This is a dev stack; production would add authentication, TLS, secrets management, and likely a managed database."
 
 #### Q7. How do you handle errors consistently in Express without leaking internals?
 
@@ -743,7 +743,7 @@ Each concept is explained first in plain language, then at interview depth.
 | Dockerfile | Single-stage, prod deps only | Multi-stage | No build step for plain JS, simpler to read | Slightly larger than a pruned artifact copy; multi-stage becomes useful with TypeScript |
 | DB ports | Not published to host | Publish 27017/6379 | Safer, avoids conflict with local MongoDB, matches production topology | Host GUI tools need `docker compose exec` or a temporary port override |
 | Redis | Provisioned but unused on Day 1 | Wire it now | Keeps Day 1 focused on auth/RBAC; avoids idle connections before the caching/socket design exists | Slight unused service overhead; Compose waits for a service not yet used |
-| Tests | Real MongoDB (`livetrack_test`) | `mongodb-memory-server` or mocks | Exercises real unique indexes, `findOneAndUpdate`, TTL index setup; no binary download | Tests require a MongoDB reachable at 127.0.0.1:27017 or `TEST_MONGO_URI` |
+| Tests | Real MongoDB (`bhejodost_test`) | `mongodb-memory-server` or mocks | Exercises real unique indexes, `findOneAndUpdate`, TTL index setup; no binary download | Tests require a MongoDB reachable at 127.0.0.1:27017 or `TEST_MONGO_URI` |
 
 ---
 
@@ -1146,7 +1146,7 @@ $driverId = $driver.data.user.id
 # 2. Login as the seeded admin
 $admin = Invoke-RestMethod -Method Post -Uri "$base/auth/login" `
   -ContentType 'application/json' `
-  -Body (@{ email = 'admin@yourapp.dev'; password = 'Admin@12345' } | ConvertTo-Json)
+  -Body (@{ email = 'admin@bhejodost.dev'; password = 'Admin@12345' } | ConvertTo-Json)
 $adminHeaders = @{ Authorization = "Bearer $($admin.data.accessToken)" }
 
 # 3. Customer creates an order
@@ -1206,7 +1206,7 @@ Invoke-RestMethod -Method Patch -Uri "$base/orders/$($second.data.order.id)/canc
 #### What to check in MongoDB (optional)
 
 ```powershell
-docker compose exec mongo mongosh livetrack --eval `
+docker compose exec mongo mongosh bhejodost --eval `
   "db.orders.find({}, { orderNumber: 1, status: 1, customer: 1, driver: 1, statusHistory: 1 }).pretty()"
 ```
 
@@ -1837,7 +1837,7 @@ $driverToken = $driver.data.accessToken
 $driverId = $driver.data.user.id
 
 $admin = Invoke-RestMethod -Method Post -Uri "$base/auth/login" -ContentType 'application/json' -Body (@{
-  email = 'admin@yourapp.dev'; password = 'Admin@12345'
+  email = 'admin@bhejodost.dev'; password = 'Admin@12345'
 } | ConvertTo-Json)
 $adminToken = $admin.data.accessToken
 
@@ -1911,9 +1911,9 @@ driver.disconnect();
 #### What to check in MongoDB (optional)
 
 ```powershell
-docker compose exec mongo mongosh livetrack --eval `
+docker compose exec mongo mongosh bhejodost --eval `
   "db.locationpings.find({}, { order: 1, driver: 1, location: 1, recordedAt: 1 }).sort({ recordedAt: -1 }).limit(5).pretty()"
-docker compose exec mongo mongosh livetrack --eval `
+docker compose exec mongo mongosh bhejodost --eval `
   "db.driverlocations.find({}, { driver: 1, order: 1, location: 1, updatedAt: 1 }).pretty()"
 ```
 
@@ -2160,7 +2160,7 @@ You should see GeoJSON points with `coordinates: [lng, lat]` (longitude first), 
   - Rejections use the standard error shape with HTTP `429` and code `TOO_MANY_REQUESTS`.
   - `TRUST_PROXY=true` enables Express `trust proxy` so rate limiting keys on the real client IP behind a trusted reverse proxy.
 - **Cache-aside layer** (`backend/src/services/cache.service.js`):
-  - JSON get/set/delete/prefix-delete with Redis `EX` TTLs and an in-memory fallback; keys are namespaced `livetrack:<NODE_ENV>:cache:*`.
+  - JSON get/set/delete/prefix-delete with Redis `EX` TTLs and an in-memory fallback; keys are namespaced `bhejodost:<NODE_ENV>:cache:*`.
   - Order detail cache (`ORDER_CACHE_TTL_SECONDS=30`): `GET /orders/:orderId` and internal reads share the payload cache, but authorization is always re-checked against the cached payload for the requesting user.
   - Cache invalidation is explicit and awaited after writes: assign/status/cancel delete `order:detail:<orderId>`.
   - Latest-location cache (`LOCATION_CACHE_TTL_SECONDS=5`): `GET /orders/:orderId/location` is cached; every recorded ping deletes `order:latest-location:<orderId>`.
@@ -2441,7 +2441,7 @@ flowchart LR
   - `frontend`: `npm ci`, `npm test`, `npm run build`.
   - `docker`: Buildx builds the API, customer, and driver images without pushing.
   - Concurrency cancels superseded runs; permissions are read-only.
-- `.github/workflows/cd.yml`: on `v*` tags or manual dispatch, builds and pushes `ghcr.io/<owner>/livetrack-api`, `livetrack-customer`, and `livetrack-driver` with tag/SHA/`latest` tags using `GITHUB_TOKEN`.
+- `.github/workflows/cd.yml`: on `v*` tags or manual dispatch, builds and pushes `ghcr.io/<owner>/bhejodost-api`, `bhejodost-customer`, and `bhejodost-driver` with tag/SHA/`latest` tags using `GITHUB_TOKEN`.
 - `frontend/package.json` declares the Node engine range required by Vite 8; root scripts add `dev:customer`, `dev:driver`, `build:frontend`, and `test:frontend`.
 
 **Verification performed**
@@ -2525,7 +2525,7 @@ npm run dev:customer        # http://localhost:5173
 npm run dev:driver          # http://localhost:5174
 ```
 
-Copy `backend/.env.example` to `backend/.env` if needed. The API's default `CORS_ORIGINS` already allows `http://localhost:5173` and `http://localhost:5174`. `VITE_APP_NAME` (default `YOURAPP`) controls the UI name. Frontend dev env lives in `frontend/.env` or `frontend/.env.local` (git-ignored) with:
+Copy `backend/.env.example` to `backend/.env` if needed. The API's default `CORS_ORIGINS` already allows `http://localhost:5173` and `http://localhost:5174`. `VITE_APP_NAME` (default `BhejoDost`) controls the UI name. Frontend dev env lives in `frontend/.env` or `frontend/.env.local` (git-ignored) with:
 
 ```dotenv
 VITE_API_URL=http://localhost:4000
@@ -2583,7 +2583,7 @@ docker compose exec api npm run seed:admin
 The repository is deployment-ready, and the images/pipeline are verified locally in build form; an actual cloud rollout was not executed because no hosting credentials or domains were provided. The intended rollout is:
 
 1. **API + data services:** deploy `backend/Dockerfile` to any container host (or run it on a VPS behind a TLS reverse proxy). Point `MONGO_URI` at managed MongoDB and `REDIS_URL` at managed Redis (set `REDIS_REQUIRED=true` if Redis availability is mandatory). Set a strong `JWT_ACCESS_SECRET`, production `CORS_ORIGINS` (the exact customer/driver origins), `COOKIE_SECURE=true`, `TRUST_PROXY=true` behind the proxy, and admin seed env vars. Health check: `GET /api/v1/health`.
-2. **Web apps:** pull/build the `livetrack-customer` and `livetrack-driver` images (or publish `frontend/dist/customer` and `frontend/dist/driver` to your static host/CDN). Build with the public HTTPS API URL in `VITE_API_URL` and the public cross-links in `VITE_DRIVER_APP_URL` / `VITE_CUSTOMER_APP_URL` (each image receives its own `VITE_OTHER_APP_URL` build arg), then terminate TLS in front of Nginx or the CDN. Keep SPA rewrite rules (`try_files ... /index.html`) and the `/healthz` check.
+2. **Web apps:** pull/build the `bhejodost-customer` and `bhejodost-driver` images (or publish `frontend/dist/customer` and `frontend/dist/driver` to your static host/CDN). Build with the public HTTPS API URL in `VITE_API_URL` and the public cross-links in `VITE_DRIVER_APP_URL` / `VITE_CUSTOMER_APP_URL` (each image receives its own `VITE_OTHER_APP_URL` build arg), then terminate TLS in front of Nginx or the CDN. Keep SPA rewrite rules (`try_files ... /index.html`) and the `/healthz` check.
 3. **Cookies across hosts:** the refresh cookie is host-only and `SameSite=Lax` by default, which works when the apps and API are on subdomains of the same registrable site (for example `app.example.com`, `driver.example.com`, `api.example.com`) or when the API proxies under the same site. If the API is on a truly different registrable domain, set `COOKIE_SAME_SITE=none` with `COOKIE_SECURE=true` and review CORS/CSRF controls.
 4. **Images via CD:** pushing a `v*` tag (or manually running the publish workflow) pushes immutable SHA/tag images plus `latest` from the default branch to GHCR; deploy by pulling those tags. Set repository variables `VITE_APP_NAME`, `VITE_API_URL`, `VITE_DRIVER_APP_URL`, and `VITE_CUSTOMER_APP_URL` before running the workflow if not using the localhost defaults.
 
@@ -2795,7 +2795,7 @@ sequenceDiagram
 - [x] API regression suite still **8 suites / 50 tests passing**
 - [x] `docs/INTERVIEW_GUIDE.md` Day 5 section: structure, commands, deployment notes, diagrams, concepts, Q&A, trade-offs, failure modes, checklist
 
-**Day 5 complete.** All five days of the YOURAPP build are implemented and documented.
+**Day 5 complete.** All five days of the BhejoDost build are implemented and documented.
 
 ---
 
@@ -2864,7 +2864,7 @@ flowchart LR
     REDIS[("Redis 7.4<br/>password + AOF")]
   end
 
-  GHCR["GHCR<br/>livetrack-api<br/>livetrack-customer<br/>livetrack-driver"]
+  GHCR["GHCR<br/>bhejodost-api<br/>bhejodost-customer<br/>bhejodost-driver"]
   GHA["GitHub Actions<br/>Publish images → Deploy workflow"]
   VM["Ubuntu VM<br/>Docker Compose + .env.production"]
 
@@ -2897,7 +2897,7 @@ sequenceDiagram
   CI->>CI: API tests + verify:redis + frontend + Docker builds
   CI->>CI: validate prod compose / Caddyfile / scripts
   Dev->>CD: push tag v1.0.0 (or manual dispatch)
-  CD->>GHCR: push livetrack-{api,customer,driver}:v1.0.0 + sha-...
+  CD->>GHCR: push bhejodost-{api,customer,driver}:v1.0.0 + sha-...
   Dev->>Deploy: workflow_dispatch(environment, image_tag=v1.0.0)
   Deploy->>VM: copy compose/Caddyfile/deploy.sh/backup.sh over SSH
   Deploy->>VM: stdin GHCR token → deploy.sh
@@ -2960,7 +2960,7 @@ The complete copy/paste runbook is in `deploy/README.md`. The high-level sequenc
 
 1. **DNS + firewall**: create `api.`, `app.`, and `driver.` A/AAAA records pointing to the VM; allow inbound 22/tcp, 80/tcp, 443/tcp, 443/udp in both the cloud security group and host firewall.
 2. **Bootstrap VM** (once): copy `deploy/vm-setup.sh` to the VM and run it with `sudo`; log out/in for Docker group membership.
-3. **Create server `.env.production`** (once): copy the template to `/opt/livetrack/.env.production`, `chmod 600`, generate hex secrets with `openssl rand -hex`, set domains, lowercase `GHCR_OWNER`, and admin credentials.
+3. **Create server `.env.production`** (once): copy the template to `/opt/bhejodost/.env.production`, `chmod 600`, generate hex secrets with `openssl rand -hex`, set domains, lowercase `GHCR_OWNER`, and admin credentials.
 4. **GitHub repository variables** (before publishing images): `VITE_API_URL`, `VITE_CUSTOMER_APP_URL`, `VITE_DRIVER_APP_URL` pointing at the public HTTPS URLs.
 5. **GitHub Environments**: create `staging` and/or `production`; add environment secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PATH`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, optional `GHCR_PULL_TOKEN` (PAT with `read:packages`) and `GHCR_USERNAME`; add required reviewers on production.
 6. **Publish images**: push a `vX.Y.Z` tag or run the Publish workflow on `main`.
@@ -3002,7 +3002,7 @@ The local `docker-compose.yml` builds images from the repository and defaults Re
 
 Secrets exist in two places only:
 
-1. **Runtime secrets on the server** in `/opt/livetrack/.env.production` (mode 600): Mongo/Redis passwords, JWT signing secret, admin seed credentials. The file is never copied by CI, never baked into images, and never committed (`.gitignore` ignores `.env.*` but explicitly allows `.env.production.example`). It is embedded into container environments by Compose.
+1. **Runtime secrets on the server** in `/opt/bhejodost/.env.production` (mode 600): Mongo/Redis passwords, JWT signing secret, admin seed credentials. The file is never copied by CI, never baked into images, and never committed (`.gitignore` ignores `.env.*` but explicitly allows `.env.production.example`). It is embedded into container environments by Compose.
 2. **Deployment credentials in GitHub Environment secrets**: SSH private key, verified host key, host/user/path, and optional GHCR PAT.
 
 Additional safeguards:
@@ -3139,7 +3139,7 @@ There are two independent firewall layers: the cloud provider's security group/n
 
 ## Phase 0 — Monorepo Restructure, Provider Framework, Branding, and Driver Simulator
 
-> Working name: **YOURAPP** (configurable in one place per side). This phase did not change any customer/driver business rules from Days 1–6; it restructured the repository for the phased Porter-style build and added the foundations every later phase depends on.
+> Working name: **BhejoDost** (configurable in one place per side). This phase did not change any customer/driver business rules from Days 1–6; it restructured the repository for the phased Porter-style build and added the foundations every later phase depends on.
 
 ### 1. What was built
 
@@ -3163,21 +3163,21 @@ There are two independent firewall layers: the cloud provider's security group/n
 
 **Branding**
 
-- Backend: `APP_NAME` (default `YOURAPP`) is validated in `env.js` and exposed through `backend/src/config/branding.js` (`branding.appName`, `branding.adminDefaultName`). Startup logs and `seedAdmin` defaults use it instead of hard-coded product names. JWT defaults moved to neutral `yourapp-api` / `yourapp-clients`.
-- Frontend: `VITE_APP_NAME` (fallback `YOURAPP` in `frontend/src/shared/branding.js`) is injected into UI copy via `frontend/src/shared/config.js`; `frontend/src/shared/theme.js` is the single theme file for logo mark (`logoText`) and colors (applied as CSS custom properties by `applyTheme()` in both app entry points). `frontend/vite.branding.js` replaces `%APP_NAME%` in both `index.html` files at dev/build time, so titles/meta descriptions have no hard-coded brand. No hard-coded `LT`/LiveTrack strings remain in UI components. `frontend/.env.example`, `frontend/Dockerfile` (build arg/ENV), root Compose, CI, and CD include `VITE_APP_NAME`; deploy README documents the GitHub variable.
-- Technical identifiers such as persisted DB names (`livetrack`), MongoDB/Redis data volume/network names, GHCR image/repository names, refresh cookie name, order-number prefix `LT`, and Redis key namespace are intentionally left stable for Day 1–6 compatibility; the display/product name is configurable through the branding sources above.
+- Backend: `APP_NAME` (default `BhejoDost`) is validated in `env.js` and exposed through `backend/src/config/branding.js` (`branding.appName`, `branding.adminDefaultName`). Startup logs and `seedAdmin` defaults use it instead of hard-coded product names. JWT defaults moved to neutral `bhejodost-api` / `bhejodost-clients`.
+- Frontend: `VITE_APP_NAME` (fallback `BhejoDost` in `frontend/src/shared/branding.js`) is injected into UI copy via `frontend/src/shared/config.js`; `frontend/src/shared/theme.js` is the single theme file for logo mark (`logoText`) and colors (applied as CSS custom properties by `applyTheme()` in both app entry points). `frontend/vite.branding.js` replaces `%APP_NAME%` in both `index.html` files at dev/build time, so titles/meta descriptions have no hard-coded brand. No hard-coded `LT`/BhejoDost strings remain in UI components. `frontend/.env.example`, `frontend/Dockerfile` (build arg/ENV), root Compose, CI, and CD include `VITE_APP_NAME`; deploy README documents the GitHub variable.
+- Technical identifiers such as persisted DB names (`bhejodost`), MongoDB/Redis data volume/network names, GHCR image/repository names, refresh cookie name, order-number prefix `LT`, and Redis key namespace are intentionally left stable for Day 1–6 compatibility; the display/product name is configurable through the branding sources above.
 
 **Driver simulator** (`backend/scripts/simulateDrivers.js`, `npm run simulate:drivers`)
 
-- Uses the public API only: registers/logs in demo drivers (`driver1@yourapp.dev`, `driver2@yourapp.dev` / `Driver@12345` by default, overridable), marks them online (Phase 2 wires the real availability endpoint; Phase 0 logs the online state), optionally logs in as admin and assigns pending orders round-robin (`--auto-assign`), then polls driver orders and posts location updates along assigned routes.
+- Uses the public API only: registers/logs in demo drivers (`driver1@bhejodost.dev`, `driver2@bhejodost.dev` / `Driver@12345` by default, overridable), marks them online (Phase 2 wires the real availability endpoint; Phase 0 logs the online state), optionally logs in as admin and assigns pending orders round-robin (`--auto-assign`), then polls driver orders and posts location updates along assigned routes.
 - Pure geo helpers live in `backend/src/utils/geo.js` (`haversineMeters`, `bearingDegrees`, `interpolateCoordinates`, `advanceAlongRoute`) and are unit-tested. The simulator still uses straight-line interpolation; Phase 1 kept it unchanged and uses routing providers only for server-side fare calculation. Supports `--once`, `--ticks=N`, `--interval-ms=N`, `--speed-kph=N`, `--auto-assign`, `--help`, and `SIMULATE_*` env overrides.
 - `docs/README.md` documents Chrome DevTools → **More tools → Sensors → Location** for faking browser GPS in the driver app when a real phone is not available.
 
 **Tests and validation**
 
 - Added `backend/tests/providers.test.js` (8 tests): branding source, default mock/local catalog, provider pings, missing-credential detection for real selections, clear error from `buildProviders`, `check:providers` CLI fail-fast naming `RAZORPAY_KEY_ID`, CLI success output, and simulator geo helpers. Existing 8 suites/50 tests remain unchanged and passing.
-- Added `frontend/src/shared/theme.test.js` (4 tests): `YOURAPP` fallback, logo mark/palette, CSS variable application, and Vite `%APP_NAME%` HTML injection. Existing 2 files/9 tests remain passing.
-- Updated `tests/setupEnv.js` to pin `APP_NAME=YOURAPP` and all provider selectors to mock/local so tests never make network calls or depend on a developer's real provider choices.
+- Added `frontend/src/shared/theme.test.js` (4 tests): `BhejoDost` fallback, logo mark/palette, CSS variable application, and Vite `%APP_NAME%` HTML injection. Existing 2 files/9 tests remain passing.
+- Updated `tests/setupEnv.js` to pin `APP_NAME=BhejoDost` and all provider selectors to mock/local so tests never make network calls or depend on a developer's real provider choices.
 
 ### 2. Project structure (Phase 0 changes)
 
@@ -3248,8 +3248,8 @@ Actual Phase 0 verification in this workspace:
 - Backend: `npm run test:backend` → **Test Suites: 9 passed, 9 total; Tests: 58 passed, 58 total** (original 8/50 intact + new 1/8).
 - Frontend: `npm run test:frontend` → **Test Files 3 passed (3); Tests 13 passed (13)** (original 2/9 intact + new 1/4).
 - Providers: `npm run check:providers` → active `payment=mock`, `sms=mock`, `routing=haversine`, `geocoder=local`, `email=mock`, `storage=local`, `push=mock`; **7/7 passed (0 live, 7 mock/local)**.
-- Builds: both Vite production builds completed, with `YOURAPP · Customer` / `YOURAPP · Driver` titles in `dist/*/index.html`; backend/frontend Docker images built, root Compose config and production Compose config with example env both validate, and the dev Compose stack reached healthy status.
-- Live Compose smoke: seeded `admin@yourapp.dev`, ran `check:providers` inside the API container (7/7 passed), created a customer + order through `http://localhost:4000/api/v1`, ran `simulate:drivers --once --auto-assign` (registered `driver1@yourapp.dev` / `driver2@yourapp.dev`, assigned the order to driver1, sent one pickup location ping), and verified `status=assigned` plus latest location/history through the admin API.
+- Builds: both Vite production builds completed, with `BhejoDost · Customer` / `BhejoDost · Driver` titles in `dist/*/index.html`; backend/frontend Docker images built, root Compose config and production Compose config with example env both validate, and the dev Compose stack reached healthy status.
+- Live Compose smoke: seeded `admin@bhejodost.dev`, ran `check:providers` inside the API container (7/7 passed), created a customer + order through `http://localhost:4000/api/v1`, ran `simulate:drivers --once --auto-assign` (registered `driver1@bhejodost.dev` / `driver2@bhejodost.dev`, assigned the order to driver1, sent one pickup location ping), and verified `status=assigned` plus latest location/history through the admin API.
 - Optional live Redis verification: `npm run verify:redis` passed all 12 checks with two API instances and a temporary Redis 7.4 container (cross-instance socket broadcast, shared cache invalidation, shared rate limit).
 - Missing-credential fail-fast verified by test: `PAYMENT_PROVIDER=razorpay` with blank keys exits `1` and reports `RAZORPAY_KEY_ID is required when PAYMENT_PROVIDER=razorpay`.
 
@@ -3332,7 +3332,7 @@ flowchart TD
 
 **Simply:** Change one variable on each side (`APP_NAME`, `VITE_APP_NAME`) and the app name/logo mark/colors update; no component, email, notification, or `index.html` contains a hard-coded product name.
 
-**In depth:** Backend env schema default holds `YOURAPP`; `branding.js` exposes a frozen object consumed by logs, seed defaults, and future email/notification templates. Frontend has `branding.js` for pure default/trim logic shared by Vite config and browser config, `config.js` for `import.meta.env`, and `theme.js` for the logo mark and complete color palette. `main.jsx` calls `applyTheme()` once before React renders, setting CSS custom properties; CSS references variables instead of repeating brand hex values. Vite's `transformIndexHtml` plugin injects the configured app name into `%APP_NAME%` placeholders in both `index.html` files at dev/build time. `VITE_*` values are public build-time inputs, not secrets; production build args are passed through Compose, CI, and CD.
+**In depth:** Backend env schema default holds `BhejoDost`; `branding.js` exposes a frozen object consumed by logs, seed defaults, and future email/notification templates. Frontend has `branding.js` for pure default/trim logic shared by Vite config and browser config, `config.js` for `import.meta.env`, and `theme.js` for the logo mark and complete color palette. `main.jsx` calls `applyTheme()` once before React renders, setting CSS custom properties; CSS references variables instead of repeating brand hex values. Vite's `transformIndexHtml` plugin injects the configured app name into `%APP_NAME%` placeholders in both `index.html` files at dev/build time. `VITE_*` values are public build-time inputs, not secrets; production build args are passed through Compose, CI, and CD.
 
 #### 5.6 Driver simulator and browser GPS faking
 
@@ -3346,7 +3346,7 @@ flowchart TD
 - [x] Frontend tests: `npm run test:frontend` → 3 files / 13 tests (original 2/9 untouched + new 4 tests).
 - [x] Provider check: `npm run check:providers` → all 7 default mock/local providers PASS, no network calls.
 - [x] Fail-fast check: `PAYMENT_PROVIDER=razorpay` without keys fails naming `RAZORPAY_KEY_ID`.
-- [x] Frontend builds: `npm run build:frontend` creates both apps with `YOURAPP` in titles.
+- [x] Frontend builds: `npm run build:frontend` creates both apps with `BhejoDost` in titles.
 - [x] `docker compose config --quiet` passes for local Compose; production Compose validates with `deploy/.env.production.example`.
 - [x] Dev Compose build/up with health checks, admin seed, provider check inside API container, and live simulator smoke flow.
 - [x] `docs/PROVIDERS.md`, `docs/README.md`, updated `deploy/README.md`, and this Phase 0 section are committed with the rest of Phase 0.
@@ -3375,7 +3375,7 @@ flowchart TD
 
 **Q6. How is the product name truly centralized on both sides?**
 
-**Sample answer:** "Backend env validation defines `APP_NAME` with the working default `YOURAPP`; `branding.js` exposes it, and logs/seed defaults/notifications use that object. Frontend reads `VITE_APP_NAME` through a pure `resolveAppName` helper; `theme.js` derives the logo mark and owns the color palette, and a Vite plugin injects the name into `index.html` placeholders at build/dev time. Components import config/theme values instead of typing a name. Docker build args, Compose, CI, CD, and env templates pass `VITE_APP_NAME`. A few technical identifiers such as the Mongo database name, GHCR image names, cookie name, order-number prefix, and Redis key namespace are intentionally stable infrastructure identifiers, not user-facing brand copy."
+**Sample answer:** "Backend env validation defines `APP_NAME` with the working default `BhejoDost`; `branding.js` exposes it, and logs/seed defaults/notifications use that object. Frontend reads `VITE_APP_NAME` through a pure `resolveAppName` helper; `theme.js` derives the logo mark and owns the color palette, and a Vite plugin injects the name into `index.html` placeholders at build/dev time. Components import config/theme values instead of typing a name. Docker build args, Compose, CI, CD, and env templates pass `VITE_APP_NAME`. A few technical identifiers such as the Mongo database name, GHCR image names, cookie name, order-number prefix, and Redis key namespace are intentionally stable infrastructure identifiers, not user-facing brand copy."
 
 **Q7. How does the driver simulator work, and why is it valuable?**
 
@@ -3395,7 +3395,7 @@ flowchart TD
 | Fail-fast validation | Zod `superRefine` for live providers only | Require all credentials always | Zero-credential default demo; clear error only when user opts in | Catalog must accurately list required env per real choice |
 | External HTTP | Shared wrapper with timeout/retry/rate/cache/fallback | `fetch` per service | Consistent policy compliance and outage behavior | Wrapper complexity; tests should clear cache/rate state |
 | Branding model | Env name + one backend branding module + one frontend theme file + Vite HTML plugin | Search/replace product name | Rename without touching components/templates; works for any final name | Requires rebuild/redeploy of static frontend and passing build args |
-| Stable technical IDs | Keep DB/image/cookie/order prefix/Redis namespace | Rename every `livetrack` occurrence immediately | Avoid breaking persisted data, GHCR packages, tests, Day 1–6 docs | Old working name remains in technical identifiers until a deliberate rename |
+| Stable technical IDs | Keep DB/image/cookie/order prefix/Redis namespace | Rename every `bhejodost` occurrence immediately | Avoid breaking persisted data, GHCR packages, tests, Day 1–6 docs | Old working name remains in technical identifiers until a deliberate rename |
 | Simulator location | REST-only straight-line simulator in backend scripts | Socket.IO simulator + real maps routing | Simple, uses public API, works before Phase 2 availability endpoints | Less realistic geometry/availability until a future simulator geometry upgrade and Phase 2 availability endpoint |
 | Local Compose env | Defaults work without `.env`; optional `--env-file backend/.env` | Require root `.env` symlink/copy | Clean single `backend/.env` file; fresh clone works immediately | Docs must show `--env-file` when backend env values should drive Compose |
 
@@ -3407,11 +3407,11 @@ flowchart TD
 - **Live ping hangs:** Each ping timeout (`7–8s`) and registry timeout guard fail the provider cleanly; retries are short for checks so the script stays responsive.
 - **Startup from wrong directory / missing backend/.env:** In local dev the schema error lists missing `MONGO_URI`/`JWT_ACCESS_SECRET`; copy `backend/.env.example` to `backend/.env` (never commit it) or start from repo root with root scripts. In Compose, env vars are injected explicitly.
 - **Compose ignores backend/.env values:** Plain `docker compose up` uses Compose defaults; prefix commands with `--env-file backend/.env` when you want values from `backend/.env` to feed interpolation. Vite `VITE_*` values are baked at build time — rebuild web images after changing `VITE_APP_NAME` or URLs.
-- **Frontend shows wrong/blank brand:** Verify `VITE_APP_NAME` is non-empty (fallback is `YOURAPP`) and rebuild/restart Vite; check `frontend/src/shared/theme.js` and `vite.branding.js` if colors/logo mark differ.
+- **Frontend shows wrong/blank brand:** Verify `VITE_APP_NAME` is non-empty (fallback is `BhejoDost`) and rebuild/restart Vite; check `frontend/src/shared/theme.js` and `vite.branding.js` if colors/logo mark differ.
 - **Simulator cannot log in existing driver:** It registers a new demo driver, and on `409` logs in with `SIMULATE_DRIVER_PASSWORD`/default. If an existing email uses a different password, override the email/password env vars or use fresh demo emails.
 - **Simulator has no active deliveries:** It prints no active deliveries until orders are assigned. Use the admin UI/API or `--auto-assign` with `ADMIN_EMAIL`/`ADMIN_PASSWORD` (or `SIMULATE_ADMIN_*`); confirm API base URL with `SIMULATE_API_URL`.
 - **Location update rejected:** Check order is in `assigned`/`picked_up`/`in_transit`, driver owns it, coordinates are valid, and rate limit (`LOCATION_RATE_LIMIT_MAX`) is not exceeded. Simulator only skips orders lacking pickup/dropoff coordinates.
-- **Old technical identifiers remain:** `livetrack` database/GHCR/network/cookie/order-prefix names are stable by design in Phase 0; renaming them later is a coordinated migration (DNS/images/data/volume) separate from display branding.
+- **Old technical identifiers remain:** `bhejodost` database/GHCR/network/cookie/order-prefix names are stable by design in Phase 0; renaming them later is a coordinated migration (DNS/images/data/volume) separate from display branding.
 
 ### 10. Phase 0 checklist
 
@@ -3429,7 +3429,7 @@ flowchart TD
 
 ## Phase 1 — Vehicle Catalog, Server-Authoritative Pricing, Geocoding and Booking UI
 
-> Working name: **YOURAPP**. This phase turns the booking form into a Porter-style quote → vehicle → order flow. The server owns every rupee: clients send coordinates, vehicle choice and weight, and the API returns and later redeems a single-use, expiring fare quote.
+> Working name: **BhejoDost**. This phase turns the booking form into a Porter-style quote → vehicle → order flow. The server owns every rupee: clients send coordinates, vehicle choice and weight, and the API returns and later redeems a single-use, expiring fare quote.
 
 ### 1. What was built
 
@@ -3830,9 +3830,9 @@ sequenceDiagram
 ## 8. Phase 2.5 corrections (spec fix-up)
 
 - **Security (fixed):** removed admin auto-creation of approved driver profiles. Manual admin assignment now requires an existing **approved** driver profile with matching `vehicleType` and no active order. Older tests were updated to seed approved profiles via a test helper.
-- **Dispatch flow (fixed):** offers are sent **one driver at a time** (default `DISPATCH_OFFER_LIMIT=1`) with expanding radius search steps (3 → 5 → 8 km) using Mongo `2dsphere` / `$nearSphere`; haversine remains for distance calculation/fallback utility. On reject/expiry the next nearest driver is offered; drivers are never re-offered the same order (`unique (order,driver)` + previous-offer exclusion). If no drivers remain, order becomes `no_driver_found`, customer is notified, and customer/admin can retry dispatch (`POST /api/v1/orders/:orderId/retry-dispatch`) which resets offers and searches again.
+- **Dispatch flow (fixed):** offers are sent **one driver at a time** (default `DISPATCH_OFFER_LIMIT=1`) with expanding radius search steps (3 → 5 → 8 km) using Mongo `2dsphere` / `$nearSphere`; haversine remains for distance calculation/fallback utility. On reject/expiry the next nearest driver is offered. If no drivers remain, order becomes `no_driver_found`, customer is notified, and customer/admin can retry dispatch (`POST /api/v1/orders/:orderId/retry-dispatch`). **Phase 2.6:** retry does **not** delete offers; order `dispatch.attempt` is incremented and each `DriverOffer` stores `attempt`. Already-offered-driver exclusion applies within the current attempt only (unique `(order,driver,attempt)`), preserving full offer history.
 - **Multi-instance safety:** offer expiry uses atomic conditional update (`findOneAndUpdate` where `status='pending'` and `expiresAt <= now`) so only one sweeper wins per offer. Added concurrent-sweep test.
 - **Realtime:** socket emits spec-named `order:offer` (pickup/drop/distance/fare/expiresAt) and `order:offer:expired` to driver/admin rooms, plus backward-compatible `offer:updated`.
 - **UI:** driver dashboard shows a full-screen incoming offer card with countdown, Accept/Reject, and guarded sound/vibration; customer order page shows “Finding your driver…”, `no_driver_found` retry/cancel actions, and assigned-driver card. REST polling remains as reconnect fallback.
 - **Tests added/updated:** sequential one-at-a-time offers with no re-offer, decline -> next driver, no drivers -> `no_driver_found` + retry, concurrent sweeps, concurrent accepts; existing tests updated for no_driver_found status-history semantics.
-- **Branding cleanup:** test DB default renamed from `livetrack_test` to `yourapp_test` (technical compose/DB/network/`LT` identifiers left stable per earlier phase decision).
+- **Branding cleanup:** test DB default renamed from `bhejodost_test` to `bhejodost_test` (technical compose/DB/network/`LT` identifiers left stable per earlier phase decision).

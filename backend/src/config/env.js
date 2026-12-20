@@ -89,7 +89,7 @@ const envSchema = z
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
 
     // Branding: the single display-name source for the backend.
-    APP_NAME: z.string().trim().min(1).max(60).default('YOURAPP'),
+    APP_NAME: z.string().trim().min(1).max(60).default('BhejoDost'),
 
     MONGO_URI: z
       .string()
@@ -105,8 +105,8 @@ const envSchema = z
       .string()
       .regex(/^\d+[smhd]$/, 'JWT_ACCESS_EXPIRES_IN must look like 15m, 1h, or 7d')
       .default('15m'),
-    JWT_ISSUER: z.string().min(1).default('yourapp-api'),
-    JWT_AUDIENCE: z.string().min(1).default('yourapp-clients'),
+    JWT_ISSUER: z.string().min(1).default('bhejodost-api'),
+    JWT_AUDIENCE: z.string().min(1).default('bhejodost-clients'),
 
     // Refresh token + password hashing
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(7),

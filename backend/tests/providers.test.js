@@ -30,7 +30,7 @@ function runProviderCheck(extraEnv = {}) {
     encoding: 'utf8',
     env: {
       ...process.env,
-      MONGO_URI: 'mongodb://127.0.0.1:27017/livetrack_test',
+      MONGO_URI: 'mongodb://127.0.0.1:27017/bhejodost_test',
       JWT_ACCESS_SECRET: 'test-only-provider-check-secret-at-least-32-chars',
       ...extraEnv,
     },
@@ -39,7 +39,7 @@ function runProviderCheck(extraEnv = {}) {
 
 describe('Branding, provider framework and simulator helpers', () => {
   test('backend branding comes from APP_NAME', () => {
-    expect(env.APP_NAME).toBe('YOURAPP');
+    expect(env.APP_NAME).toBe('BhejoDost');
     expect(APP_NAME).toBe(env.APP_NAME);
     expect(branding.appName).toBe(env.APP_NAME);
     expect(branding.adminDefaultName).toBe(`${env.APP_NAME} Admin`);
@@ -124,7 +124,7 @@ describe('Branding, provider framework and simulator helpers', () => {
   test('buildProviders throws a clear error naming the missing credential', () => {
     expect(() =>
       buildProviders({
-        APP_NAME: 'YOURAPP',
+        APP_NAME: 'BhejoDost',
         PAYMENT_PROVIDER: 'razorpay',
       }),
     ).toThrow(/RAZORPAY_KEY_ID is required when PAYMENT_PROVIDER=razorpay/);

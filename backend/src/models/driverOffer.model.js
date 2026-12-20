@@ -31,6 +31,11 @@ const driverOfferSchema = new mongoose.Schema(
       min: 0,
       default: null,
     },
+    attempt: {
+      type: Number,
+      min: 1,
+      default: 1,
+    },
     wave: {
       type: Number,
       min: 1,
@@ -64,8 +69,8 @@ const driverOfferSchema = new mongoose.Schema(
   },
 );
 
-// One offer per order/driver pair; also supports wave duplicate protection.
-driverOfferSchema.index({ order: 1, driver: 1 }, { unique: true });
+// One offer per order/driver/attempt; allows retry attempts to re-offer drivers.
+driverOfferSchema.index({ order: 1, driver: 1, attempt: 1 }, { unique: true });
 
 // Driver inbox: pending offers for me, soonest expiry first.
 driverOfferSchema.index({ driver: 1, status: 1, expiresAt: 1 });

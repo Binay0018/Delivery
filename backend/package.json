@@ -1,8 +1,8 @@
 {
-  "name": "yourapp-api",
+  "name": "bhejodost-api",
   "version": "1.0.0",
   "private": true,
-  "description": "Backend API for the YOURAPP delivery platform",
+  "description": "Backend API for the BhejoDost delivery platform",
   "type": "module",
   "main": "src/server.js",
   "engines": {
