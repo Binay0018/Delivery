@@ -47,7 +47,8 @@ jobs:
       - name: Build and push API image
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: ./backend
+          file: ./backend/Dockerfile
           push: true
           tags: ${{ steps.meta-api.outputs.tags }}
           labels: ${{ steps.meta-api.outputs.labels }}
@@ -74,6 +75,7 @@ jobs:
           labels: ${{ steps.meta-customer.outputs.labels }}
           build-args: |
             APP=customer
+            VITE_APP_NAME=${{ vars.VITE_APP_NAME || 'YOURAPP' }}
             VITE_API_URL=${{ vars.VITE_API_URL || 'http://localhost:4000' }}
             VITE_OTHER_APP_URL=${{ vars.VITE_DRIVER_APP_URL || 'http://localhost:5174' }}
           cache-from: type=gha,scope=customer
@@ -99,6 +101,7 @@ jobs:
           labels: ${{ steps.meta-driver.outputs.labels }}
           build-args: |
             APP=driver
+            VITE_APP_NAME=${{ vars.VITE_APP_NAME || 'YOURAPP' }}
             VITE_API_URL=${{ vars.VITE_API_URL || 'http://localhost:4000' }}
             VITE_OTHER_APP_URL=${{ vars.VITE_CUSTOMER_APP_URL || 'http://localhost:5173' }}
           cache-from: type=gha,scope=driver

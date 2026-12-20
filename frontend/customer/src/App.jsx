@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from '@shared/auth.jsx';
-import { OTHER_APP_URL } from '@shared/config.js';
+import { APP_NAME, OTHER_APP_URL } from '@shared/config.js';
 import AuthPage from '@shared/components/AuthPage.jsx';
 import Layout from '@shared/components/Layout.jsx';
 import LoadingScreen from '@shared/components/LoadingScreen.jsx';
@@ -42,7 +42,7 @@ export default function App() {
 
   return (
     <Layout
-      appName="LiveTrack Customer"
+      appName={`${APP_NAME} Customer`}
       subtitle="Orders and live tracking"
       otherAppUrl={driverAppUrl}
       otherAppLabel="Driver app"

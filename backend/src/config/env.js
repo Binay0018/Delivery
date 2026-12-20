@@ -1,9 +1,25 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { z } from 'zod';
+import {
+  findMissingProviderCredentials,
+  PROVIDER_DEFINITIONS,
+} from '../providers/definitions.js';
 
-// Loads variables from .env into process.env without overriding variables
-// that already exist (important for tests, Docker, and CI).
-dotenv.config({ quiet: true });
+// Always resolve backend/.env relative to this file so the API behaves the
+// same when started from the repo root (`npm run dev:backend`) or backend/.
+const envFilePath = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../../.env',
+);
+
+// Loads variables into process.env without overriding variables that already
+// exist (important for tests, Docker, and CI).
+dotenv.config({ path: envFilePath, quiet: true });
+
+const blankToUndefined = (value) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
 
 const booleanFromString = (defaultValue) =>
   z.preprocess((value) => {
@@ -16,10 +32,64 @@ const booleanFromString = (defaultValue) =>
     return value;
   }, z.boolean()).default(defaultValue);
 
+const optionalString = z.preprocess(blankToUndefined, z.string().trim().optional());
+
+const optionalHttpUrl = (label, defaultValue) =>
+  z.preprocess(
+    blankToUndefined,
+    z
+      .string()
+      .trim()
+      .refine(
+        (value) => /^https?:\/\//i.test(value),
+        `${label} must start with http:// or https://`,
+      )
+      .default(defaultValue),
+  );
+
+const optionalPort = z.preprocess(
+  blankToUndefined,
+  z.coerce.number().int().min(1).max(65535).optional(),
+);
+
+// Provider selectors are generated from the catalog so adding a provider
+// automatically adds its env var to validation.
+const providerSelectionFields = Object.fromEntries(
+  Object.values(PROVIDER_DEFINITIONS).map((definition) => [
+    definition.envVar,
+    z.preprocess(
+      blankToUndefined,
+      z
+        .enum(Object.keys(definition.choices), {
+          error: `${definition.envVar} must be one of: ${Object.keys(definition.choices).join(', ')}`,
+        })
+        .default(definition.defaultValue),
+    ),
+  ]),
+);
+
+// Every credential name referenced by a real provider is accepted as an
+// optional string; the superRefine below requires the ones that matter when
+// that real provider is selected.
+const providerCredentialNames = new Set(
+  Object.values(PROVIDER_DEFINITIONS).flatMap((definition) =>
+    Object.values(definition.choices).flatMap((choice) => choice.requiredEnv || []),
+  ),
+);
+
+const providerCredentialFields = Object.fromEntries(
+  [...providerCredentialNames].map((name) => [name, optionalString]),
+);
+
+providerCredentialFields.SMTP_PORT = optionalPort;
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+
+    // Branding: the single display-name source for the backend.
+    APP_NAME: z.string().trim().min(1).max(60).default('YOURAPP'),
 
     MONGO_URI: z
       .string()
@@ -35,8 +105,8 @@ const envSchema = z
       .string()
       .regex(/^\d+[smhd]$/, 'JWT_ACCESS_EXPIRES_IN must look like 15m, 1h, or 7d')
       .default('15m'),
-    JWT_ISSUER: z.string().min(1).default('livetrack-api'),
-    JWT_AUDIENCE: z.string().min(1).default('livetrack-clients'),
+    JWT_ISSUER: z.string().min(1).default('yourapp-api'),
+    JWT_AUDIENCE: z.string().min(1).default('yourapp-clients'),
 
     // Refresh token + password hashing
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(7),
@@ -50,7 +120,7 @@ const envSchema = z
 
     // Redis is optional: leave REDIS_URL unset to use in-memory fallbacks.
     REDIS_URL: z.preprocess(
-      (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+      blankToUndefined,
       z
         .string()
         .refine(
@@ -88,6 +158,15 @@ const envSchema = z
     COOKIE_SECURE: booleanFromString(false),
     COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
 
+    // Provider framework: selectors + credential/base-URL fields.
+    ...providerSelectionFields,
+    ...providerCredentialFields,
+    OSRM_BASE_URL: optionalHttpUrl('OSRM_BASE_URL', 'https://router.project-osrm.org'),
+    NOMINATIM_BASE_URL: optionalHttpUrl(
+      'NOMINATIM_BASE_URL',
+      'https://nominatim.openstreetmap.org',
+    ),
+
     // Used only by `npm run seed:admin`
     ADMIN_NAME: z.string().optional(),
     ADMIN_EMAIL: z.string().optional(),
@@ -99,6 +178,17 @@ const envSchema = z
         code: 'custom',
         path: ['COOKIE_SECURE'],
         message: 'COOKIE_SECURE must be true when COOKIE_SAME_SITE is "none"',
+      });
+    }
+
+    // A missing credential never crashes startup for mock/local providers;
+    // selecting a real provider without its required variables fails fast and
+    // names exactly which variable is missing.
+    for (const missing of findMissingProviderCredentials(data)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [missing.missingEnvVar],
+        message: `${missing.missingEnvVar} is required when ${missing.envVar}=${missing.selected}`,
       });
     }
   });

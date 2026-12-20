@@ -1,4 +1,4 @@
-# LiveTrack cloud deployment runbook
+# YOURAPP cloud deployment runbook
 
 This directory contains a provider-agnostic production deployment for a single Ubuntu/Debian VM:
 
@@ -9,7 +9,7 @@ This directory contains a provider-agnostic production deployment for a single U
 - `backup.sh` — nightly compressed `mongodump` with retention and archive validation.
 - `.env.production.example` — template for `/opt/livetrack/.env.production` (copy on the server and `chmod 600`; never commit the real file).
 
-For concepts, architecture diagrams, Q&A, trade-offs, and failure modes, see the **Day 6** section of [`../INTERVIEW_GUIDE.md`](../INTERVIEW_GUIDE.md).
+For concepts, architecture diagrams, Q&A, trade-offs, and failure modes, see the **Day 6** and **Phase 0** sections of [`../docs/INTERVIEW_GUIDE.md`](../docs/INTERVIEW_GUIDE.md). Provider defaults, env vars, and where to obtain real credentials are documented in [`../docs/PROVIDERS.md`](../docs/PROVIDERS.md).
 
 ## 1. Prerequisites
 
@@ -56,10 +56,12 @@ nano .env.production
 
 Important values:
 
-- `GHCR_OWNER` must be the lowercase GitHub user/org that owns the published packages (`ghcr.io/<owner>/livetrack-*`).
+- `APP_NAME` is the backend product display name (default `YOURAPP`); the frontend name is baked into the images from the `VITE_APP_NAME` repository variable.
+- `GHCR_OWNER` must be the lowercase GitHub user/org that owns the published packages (`ghcr.io/<owner>/livetrack-*`; the repository/image names keep their Day 6 technical identifiers).
 - `MONGO_ROOT_PASSWORD` must be URL-safe (hex is ideal) because it is embedded in `MONGO_URI`.
 - `API_DOMAIN`, `CUSTOMER_DOMAIN`, `DRIVER_DOMAIN`, and `ACME_EMAIL` must be real public values for this target.
-- `ADMIN_*` credentials are used by the one-time admin seed command.
+- `ADMIN_*` credentials are used by the one-time admin seed command; `ADMIN_NAME` defaults to `YOURAPP Admin`.
+- Provider variables default to mock/local implementations in `.env.production.example`; keep them until you intentionally connect a real provider, then add only that provider's credentials. Run `docker compose --env-file .env.production -f docker-compose.prod.yml exec api npm run check:providers` after changing providers.
 - Keep `COOKIE_SECURE=true` and `TRUST_PROXY=true` (already set in the Compose file); the API is behind HTTPS Caddy, and rate limiting keys use `X-Forwarded-For` correctly only when proxy trust is configured.
 
 ## 4. Configure GitHub repository variables and environments
@@ -68,6 +70,7 @@ Important values:
 
 | Variable | Example |
 |---|---|
+| `VITE_APP_NAME` | `YOURAPP` |
 | `VITE_API_URL` | `https://api.example.com` |
 | `VITE_CUSTOMER_APP_URL` | `https://app.example.com` |
 | `VITE_DRIVER_APP_URL` | `https://driver.example.com` |
@@ -108,7 +111,7 @@ cd /opt/livetrack
 docker compose --env-file .env.production -f docker-compose.prod.yml exec api npm run seed:admin
 ```
 
-The API image includes `scripts/seedAdmin.js`; the container already has `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` from `.env.production`. The seed command is idempotent: an existing admin is left unchanged. Keep `.env.production` mode 600 because it contains the seed password and all runtime secrets; if you rotate the admin credential later, update the value there and manage the account through the API/admin process.
+The API image is built from `backend/` and includes `scripts/seedAdmin.js` at `/app/scripts/seedAdmin.js`; the container already has `APP_NAME`, `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` from `.env.production`. The seed command is idempotent: an existing admin is left unchanged. Keep `.env.production` mode 600 because it contains the seed password and all runtime secrets; if you rotate the admin credential later, update the value there and manage the account through the API/admin process. Run `docker compose --env-file .env.production -f docker-compose.prod.yml exec api npm run check:providers` at any time to verify provider configuration and live pings.
 
 ## 7. Backups
 
@@ -134,4 +137,4 @@ Backups are written to `/opt/livetrack/backups/mongodump-<UTC>.archive.gz` (mode
 - **Secrets:** `.env.production` stays on the server with mode 600 and is not copied by CI. The GHCR pull token is read from stdin and written only to a temporary `DOCKER_CONFIG` directory removed by an `EXIT` trap. Rotate `JWT_ACCESS_SECRET` to invalidate all sessions; rotate MongoDB/Redis passwords with care and update the matching service data.
 - **Zero downtime:** A single VM restarts containers in place; expect a short interruption during rollout. For HA, use managed MongoDB/Redis, multiple API replicas with the Socket.IO Redis adapter, and a load balancer/CDN in front.
 - **Observability:** `docker compose ps`, `docker compose logs -f api caddy`, and the API `/api/v1/health` endpoint. Container logs are capped at 3 × 10 MB per service.
-- **CI validation:** The CI workflow validates the production Compose config with the example env file, runs `caddy validate`, and syntax-checks the deployment scripts. Actual cloud rollout requires the target VM, DNS, and GitHub environment secrets above.
+- **CI validation:** The API job runs from `backend/` and checks all default mock/local providers with `npm run check:providers`. The Docker job validates the root development Compose config and the production Compose config with the example env file, runs `caddy validate`, and syntax-checks the deployment scripts. Actual cloud rollout requires the target VM, DNS, and GitHub environment secrets above.

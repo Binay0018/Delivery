@@ -1,6 +1,10 @@
+import { resolveAppName } from './branding.js';
+
 function trimTrailingSlash(value) {
   return String(value || '').replace(/\/+$/, '');
 }
+
+export const APP_NAME = resolveAppName(import.meta.env.VITE_APP_NAME);
 
 export const API_URL = trimTrailingSlash(
   import.meta.env.VITE_API_URL || 'http://localhost:4000',

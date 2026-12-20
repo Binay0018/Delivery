@@ -31,7 +31,7 @@ services:
 
   api:
     build:
-      context: .
+      context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
     ports:
@@ -39,12 +39,13 @@ services:
     environment:
       NODE_ENV: production
       PORT: 4000
+      APP_NAME: ${APP_NAME:-YOURAPP}
       # Inside the Compose network, "mongo" is the service name (DNS).
       MONGO_URI: mongodb://mongo:27017/livetrack
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev-only-change-me-livetrack-access-secret-2026-0123456789}
       JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
-      JWT_ISSUER: ${JWT_ISSUER:-livetrack-api}
-      JWT_AUDIENCE: ${JWT_AUDIENCE:-livetrack-clients}
+      JWT_ISSUER: ${JWT_ISSUER:-yourapp-api}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-yourapp-clients}
       REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-7}
       BCRYPT_ROUNDS: ${BCRYPT_ROUNDS:-12}
       LOCATION_RETENTION_DAYS: ${LOCATION_RETENTION_DAYS:-7}
@@ -62,9 +63,41 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:5174}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-lax}
-      ADMIN_NAME: ${ADMIN_NAME:-}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # ---- Provider framework (mock/local defaults need no credentials) ----
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      SMS_PROVIDER: ${SMS_PROVIDER:-mock}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
+      MSG91_AUTH_KEY: ${MSG91_AUTH_KEY:-}
+      MSG91_SENDER_ID: ${MSG91_SENDER_ID:-}
+      ROUTING_PROVIDER: ${ROUTING_PROVIDER:-haversine}
+      OSRM_BASE_URL: ${OSRM_BASE_URL:-https://router.project-osrm.org}
+      GEOCODER_PROVIDER: ${GEOCODER_PROVIDER:-local}
+      NOMINATIM_BASE_URL: ${NOMINATIM_BASE_URL:-https://nominatim.openstreetmap.org}
+      NOMINATIM_USER_AGENT: ${NOMINATIM_USER_AGENT:-}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-mock}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      PUSH_PROVIDER: ${PUSH_PROVIDER:-mock}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      ADMIN_NAME: ${ADMIN_NAME:-YOURAPP Admin}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@yourapp.dev}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin@12345}
     depends_on:
       mongo:
         condition: service_healthy
@@ -81,6 +114,7 @@ services:
       dockerfile: Dockerfile
       args:
         APP: customer
+        VITE_APP_NAME: ${VITE_APP_NAME:-YOURAPP}
         # Vite bakes these values into the static bundle at build time.
         VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
         VITE_OTHER_APP_URL: ${VITE_DRIVER_APP_URL:-http://localhost:5174}
@@ -99,6 +133,7 @@ services:
       dockerfile: Dockerfile
       args:
         APP: driver
+        VITE_APP_NAME: ${VITE_APP_NAME:-YOURAPP}
         VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
         VITE_OTHER_APP_URL: ${VITE_CUSTOMER_APP_URL:-http://localhost:5173}
     restart: unless-stopped

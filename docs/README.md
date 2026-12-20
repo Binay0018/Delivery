@@ -1,0 +1,147 @@
+# YOURAPP — delivery platform
+
+> Working product name: **YOURAPP** (configurable). Rename it in one place per side: `APP_NAME` on the backend and `VITE_APP_NAME` on the frontend.
+
+YOURAPP is a Porter-style on-demand delivery platform built in phases: customer and driver web apps, a real-time API, optional Redis, mock/local providers by default, and a provider-agnostic cloud deployment path. The current phase is **Phase 0: monorepo restructure, provider framework, branding, driver simulator**.
+
+## Repository layout
+
+```text
+Delivery/
+├── backend/                 # Express API, tests, scripts, Dockerfile, backend env template
+│   ├── src/                 # routes → controllers → services → models, providers, sockets
+│   ├── tests/               # Jest + Supertest integration tests
+│   ├── scripts/             # seedAdmin, verifyRedis, checkProviders, simulateDrivers
+│   ├── package.json
+│   ├── package-lock.json
+│   ├── jest.config.js
+│   ├── Dockerfile
+│   ├── .env.example
+│   └── .dockerignore
+├── frontend/                # Customer app (:5173) + Driver app (:5174), shared React code
+│   ├── customer/
+│   ├── driver/
+│   ├── src/shared/          # api, auth, theme, config, hooks, components
+│   ├── Dockerfile           # multi-stage, APP=customer|driver
+│   └── .env.example
+├── deploy/                  # Single-VM production Compose, Caddy, deploy/backup scripts
+├── docs/
+│   ├── README.md            # this file
+│   ├── PROVIDERS.md         # provider table, env vars, credentials, check script
+│   └── INTERVIEW_GUIDE.md   # full phase-by-phase engineering/interview guide
+├── .github/workflows/       # CI, GHCR image publish, manual SSH deploy
+├── docker-compose.yml       # Local dev stack: API + MongoDB + Redis + customer/driver web
+└── package.json             # Thin convenience scripts only (no root node_modules)
+```
+
+Documentation has a single home in `docs/`; `deploy/README.md` remains with the deployment files.
+
+## Quick start (no credentials required)
+
+Prerequisites: Node.js 22.12+ (tested on Node 24), npm, MongoDB running locally on `127.0.0.1:27017` for local Node development, or Docker Desktop for the Compose option. Redis is optional locally: without `REDIS_URL` the API uses in-memory rate-limit/cache fallbacks.
+
+### Option A — Local Node development
+
+From the repository root (`D:\Delivery`):
+
+```powershell
+# 1. Install backend and frontend dependencies (each package owns its node_modules)
+npm --prefix backend install
+npm --prefix frontend install
+
+# 2. Create the backend env file (ignored by Git). Defaults are mock/local providers.
+Copy-Item backend/.env.example backend/.env
+
+# 3. Create the first admin (idempotent; uses ADMIN_NAME / ADMIN_EMAIL / ADMIN_PASSWORD)
+npm run seed:admin
+
+# 4. Start the API with auto-restart (http://localhost:4000)
+npm run dev:backend
+```
+
+In two more terminals:
+
+```powershell
+npm run dev:customer   # http://localhost:5173
+npm run dev:driver     # http://localhost:5174
+npm run simulate:drivers   # optional: demo drivers move assigned orders without phones
+```
+
+Default local admin credentials from `backend/.env.example`: `admin@yourapp.dev` / `Admin@12345`. Demo drivers created by the simulator default to `driver1@yourapp.dev` / `Driver@12345` and `driver2@yourapp.dev` / `Driver@12345`.
+
+### Option B — Docker Compose (API + MongoDB + Redis + web apps)
+
+Compose defaults work with no `.env` at all. To pass your local `backend/.env` values (custom admin, provider switches, Vite build args) into Compose interpolation, add `--env-file backend/.env`:
+
+```powershell
+# Build and start everything (web images bake VITE_* build args; rebuild after changing them)
+docker compose --env-file backend/.env up -d --build
+
+# Create the admin inside the API container (idempotent)
+docker compose --env-file backend/.env exec api npm run seed:admin
+
+# Check health and logs
+docker compose --env-file backend/.env ps
+docker compose --env-file backend/.env logs -f api
+
+# Stop containers (keep data volumes) / stop and delete data volumes
+docker compose --env-file backend/.env down
+docker compose --env-file backend/.env down -v
+```
+
+Services exposed locally: API `http://localhost:4000`, customer app `http://localhost:5173`, driver app `http://localhost:5174`. MongoDB and Redis are only reachable inside the Compose network. This local stack uses dev defaults, no DB/Redis auth, and no TLS — do not expose it to the internet as-is.
+
+## Providers (mock/local by default)
+
+Every third-party integration has a mock or local implementation plus one or more real implementations selected by an env var. Missing credentials never crash startup for the default providers; selecting a real provider without its credentials fails fast naming the missing variable.
+
+```powershell
+npm run check:providers
+```
+
+This prints the active provider for payments, SMS/OTP, routing, geocoding, email, storage, and push (live vs mock/local) and performs a harmless live ping for each selected real provider. See [`PROVIDERS.md`](PROVIDERS.md) for the full table: env var, default, required credentials, and where to obtain them.
+
+## Branding
+
+- **Backend:** `APP_NAME` in `backend/.env` (default `YOURAPP`), exposed through `backend/src/config/branding.js` and used in logs, seed defaults, notifications, and emails.
+- **Frontend:** `VITE_APP_NAME` (default `YOURAPP` in `frontend/src/shared/branding.js`), with one theme file `frontend/src/shared/theme.js` for logo mark and colors; `index.html` titles/meta use the `%APP_NAME%` placeholder injected by `frontend/vite.branding.js`.
+- **Docker/CI:** `VITE_APP_NAME` is a Vite build arg; rebuild frontend images after changing it. In production, set the `VITE_APP_NAME` GitHub repository variable before publishing images.
+- `backend/.env.example`, `docker-compose.yml`, `deploy/.env.production.example`, and the Zod env schema all include the provider variables.
+
+## Driver simulator (demos without real phones)
+
+`npm run simulate:drivers` creates/logs in demo driver accounts through the public API, marks them online (Phase 2 wires availability to the real endpoint/socket event), optionally assigns pending orders round-robin with admin credentials, and posts realistic location updates along each active pickup → dropoff route.
+
+```powershell
+# Run continuously until Ctrl+C (assign orders manually to the printed driver IDs)
+npm run simulate:drivers
+
+# One tick, auto-assigning pending orders using ADMIN_EMAIL/ADMIN_PASSWORD (or SIMULATE_ADMIN_*)
+npm run simulate:drivers -- --once --auto-assign
+
+# Faster deterministic run for testing
+npm run simulate:drivers -- --ticks=10 --interval-ms=1000 --speed-kph=30
+```
+
+Environment overrides: `SIMULATE_API_URL`, `SIMULATE_DRIVER_COUNT`, `SIMULATE_DRIVER_EMAILS`, `SIMULATE_DRIVER_PASSWORD`, `SIMULATE_ADMIN_EMAIL`, `SIMULATE_ADMIN_PASSWORD`, `SIMULATE_AUTO_ASSIGN`, `SIMULATE_INTERVAL_MS`, `SIMULATE_SPEED_KPH`, `SIMULATE_MAX_TICKS`. Run `npm run simulate:drivers -- --help` for options.
+
+**Faking GPS in a real browser (Chrome DevTools):** open the driver app at `http://localhost:5174`, log in as a driver and open an assigned order. Open DevTools → **More tools → Sensors** (or `Ctrl+Shift+P` → "Show Sensors"). Under **Location**, choose a preset or **Other…** and enter latitude/longitude (for example Bengaluru pickup `12.9716, 77.5946`), then click **Start sharing location** in the driver app. Change the coordinates every few seconds to simulate movement without a phone or GPS hardware. Keep the driver tab focused or allow location permission; the app sends the browser geolocation fixes over the same REST/Socket.IO path as a real device.
+
+## Verification commands
+
+From the repo root:
+
+```powershell
+npm run test:backend        # Jest API integration tests (needs local MongoDB)
+npm run check:providers     # provider selection + harmless live pings
+npm run test:frontend       # Vitest frontend unit tests
+npm run build:frontend      # dist/customer + dist/driver
+docker compose config       # validate local Compose (defaults)
+docker compose --env-file deploy/.env.production.example -f deploy/docker-compose.prod.yml config --quiet
+```
+
+Optional live Redis two-instance verification (MongoDB + Redis required): `npm run verify:redis`.
+
+## Deployment
+
+Production uses a single Ubuntu/Debian VM, GHCR images, private authenticated MongoDB/Redis, Caddy automatic HTTPS on `api.` / `app.` / `driver.` subdomains, and a manual-promotion SSH deploy workflow. See [`../deploy/README.md`](../deploy/README.md) for the complete runbook and [`INTERVIEW_GUIDE.md`](INTERVIEW_GUIDE.md) for architecture, trade-offs, interview Q&A, and failure modes across all phases.

@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../auth.jsx';
+import { APP_NAME } from '../config.js';
+import { THEME } from '../theme.js';
 
 export default function AuthPage({
   appRole,
@@ -55,9 +57,9 @@ export default function AuthPage({
     <div className="auth-layout">
       <section className="auth-hero">
         <div className="brand-mark large" aria-hidden="true">
-          LT
+          {THEME.logoText}
         </div>
-        <p className="eyebrow">LiveTrack</p>
+        <p className="eyebrow">{APP_NAME}</p>
         <h1>{headline}</h1>
         <p className="auth-description">{description}</p>
         <ul className="auth-points">

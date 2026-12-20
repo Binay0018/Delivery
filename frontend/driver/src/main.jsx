@@ -2,8 +2,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider } from '@shared/auth.jsx';
+import { applyTheme } from '@shared/theme.js';
 import '@shared/styles.css';
 import App from './App.jsx';
+
+applyTheme();
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

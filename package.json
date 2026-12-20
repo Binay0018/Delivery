@@ -1,42 +1,24 @@
 {
-  "name": "livetrack-api",
+  "name": "yourapp-delivery-platform",
   "version": "1.0.0",
   "private": true,
-  "description": "LiveTrack - real-time delivery tracking platform (API + customer/driver web apps)",
-  "type": "module",
-  "main": "src/server.js",
-  "engines": {
-    "node": ">=22.12.0"
-  },
+  "description": "Convenience scripts for the YOURAPP delivery platform monorepo (backend, frontend, deploy).",
   "scripts": {
-    "dev": "node --watch src/server.js",
-    "start": "node src/server.js",
-    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
-    "test:watch": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --watch --runInBand",
-    "verify:redis": "node scripts/verifyRedis.js",
-    "seed:admin": "node scripts/seedAdmin.js",
+    "dev": "npm --prefix backend run dev",
+    "start": "npm --prefix backend start",
+    "test": "npm --prefix backend test",
+    "test:watch": "npm --prefix backend run test:watch",
+    "dev:backend": "npm --prefix backend run dev",
+    "start:backend": "npm --prefix backend start",
+    "test:backend": "npm --prefix backend test",
+    "test:backend:watch": "npm --prefix backend run test:watch",
+    "verify:redis": "npm --prefix backend run verify:redis",
+    "seed:admin": "npm --prefix backend run seed:admin",
+    "check:providers": "npm --prefix backend run check:providers",
+    "simulate:drivers": "npm --prefix backend run simulate:drivers --",
     "dev:customer": "npm --prefix frontend run dev:customer",
     "dev:driver": "npm --prefix frontend run dev:driver",
     "build:frontend": "npm --prefix frontend run build",
     "test:frontend": "npm --prefix frontend test"
-  },
-  "dependencies": {
-    "@socket.io/redis-adapter": "^8.3.0",
-    "bcryptjs": "^3.0.3",
-    "cookie-parser": "^1.4.7",
-    "cors": "^2.8.6",
-    "dotenv": "^18.0.10",
-    "express": "^5.3.0",
-    "helmet": "^9.0.0",
-    "jsonwebtoken": "^9.0.3",
-    "mongoose": "^9.13.6",
-    "redis": "^6.4.0",
-    "socket.io": "^4.8.4",
-    "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "jest": "^30.5.2",
-    "socket.io-client": "^4.8.4",
-    "supertest": "^7.3.2"
   }
 }

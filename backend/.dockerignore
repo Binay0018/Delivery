@@ -6,7 +6,5 @@ npm-debug.log*
 .gitignore
 coverage
 tests
-frontend
 jest.config.js
-INTERVIEW_GUIDE.md
-README.md
+*.md

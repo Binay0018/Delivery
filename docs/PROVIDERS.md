@@ -1,0 +1,106 @@
+# Providers
+
+Every external integration in YOURAPP goes through a provider interface selected by an environment variable. The catalog lives in `backend/src/providers/definitions.js`, the active set is built by `backend/src/providers/index.js`, and every selected real provider is checked by `npm run check:providers` (from the repo root) or `npm run check:providers` inside `backend/`.
+
+## Defaults
+
+All providers default to a **mock** or **local** implementation. No account, API key, paid service, or network access is required to run the full demo with `docker compose up` plus `npm run seed:admin`.
+
+| Provider | Env var | Default | Mode | Real credentials needed | Where to get them |
+|---|---|---|---|---|---|
+| Payments | `PAYMENT_PROVIDER` | `mock` | mock | `razorpay`: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | [Razorpay Dashboard → API Keys](https://dashboard.razorpay.com/app/keys) and Settings → Webhooks; use test-mode keys first |
+| SMS / OTP | `SMS_PROVIDER` | `mock` | mock | `twilio`: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`; `msg91`: `MSG91_AUTH_KEY`, `MSG91_SENDER_ID` | [Twilio Console](https://console.twilio.com/) or [MSG91 Dashboard](https://control.msg91.com/) |
+| Routing & ETA | `ROUTING_PROVIDER` | `haversine` | local | `osrm`: no key; optional `OSRM_BASE_URL` (default `https://router.project-osrm.org`) | Use the public OSRM demo server for evaluation, or self-host [`osrm/osrm-backend`](https://github.com/Project-OSRM/osrm-backend) for production |
+| Geocoding & autocomplete | `GEOCODER_PROVIDER` | `local` | local | `nominatim`: `NOMINATIM_USER_AGENT` is mandatory; optional `NOMINATIM_BASE_URL` (default `https://nominatim.openstreetmap.org`) | Public [OpenStreetMap Nominatim](https://operations.osmfoundation.org/policies/nominatim/) with a real app/contact User-Agent and ≤1 req/sec, or a self-hosted Nominatim instance |
+| Transactional email | `EMAIL_PROVIDER` | `mock` | mock | `smtp`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Any SMTP provider (Brevo, Postmark, SES SMTP, Gmail app password) or local Mailpit for testing |
+| Document & file storage | `STORAGE_PROVIDER` | `local` | local | `s3`: `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | AWS S3 access keys/console, MinIO (local), Cloudflare R2, or another S3-compatible object store |
+| Web Push | `PUSH_PROVIDER` | `mock` | mock | `webpush`: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (no account; generate keys locally) | Generate a P-256 VAPID key pair with `npx web-push generate-vapid-keys`; use a `mailto:` or `https://` subject |
+
+**Mode legend**
+
+- **mock** — simulated provider used by the same service code path as the real one (for local demos and tests). No network calls.
+- **local** — bundled local implementation with no account or network (haversine routing, offline places geocoder, local filesystem storage).
+- **live** — real external provider. `check:providers` performs a harmless live ping for each selected live provider and reports `PASS`/`FAIL`.
+
+## Selecting a provider
+
+Edit `backend/.env` (local) or `.env.production` on the server (deployment), changing **one provider at a time**:
+
+```dotenv
+# Keep defaults for everything you are not configuring yet
+PAYMENT_PROVIDER=mock
+SMS_PROVIDER=mock
+ROUTING_PROVIDER=haversine
+GEOCODER_PROVIDER=local
+EMAIL_PROVIDER=mock
+STORAGE_PROVIDER=local
+PUSH_PROVIDER=mock
+
+# Example: switch only geocoding to Nominatim
+GEOCODER_PROVIDER=nominatim
+NOMINATIM_BASE_URL=https://nominatim.openstreetmap.org
+NOMINATIM_USER_AGENT=YOURAPP/1.0 (ops@example.com)
+```
+
+The same variables are wired in:
+
+- `backend/src/config/env.js` (Zod validation and fail-fast credential checks)
+- `backend/.env.example`
+- `docker-compose.yml` (root dev stack; use `docker compose --env-file backend/.env ...` to feed values from `backend/.env`)
+- `deploy/.env.production.example` and `deploy/docker-compose.prod.yml`
+
+## Missing credentials fail fast
+
+Mock and local providers never require credentials, so startup succeeds without any keys. If a **real** provider is selected while a required variable is missing or blank, startup/`check:providers` fails immediately with a message naming the exact variable, for example:
+
+```text
+Invalid environment configuration:
+✖ RAZORPAY_KEY_ID is required when PAYMENT_PROVIDER=razorpay
+```
+
+## Checking the active configuration
+
+From the repo root:
+
+```bash
+npm run check:providers
+```
+
+Example default output:
+
+```text
+[providers] YOURAPP provider configuration
+[providers] active: payment=mock (mock), sms=mock (mock), routing=haversine (local), geocoder=local (local), email=mock (mock), storage=local (local), push=mock (mock)
+PASS  payment   PAYMENT_PROVIDER=mock [mock ] mock payment gateway ready (no network call; signed mock webhooks)
+PASS  sms       SMS_PROVIDER=mock [mock ] mock SMS ready (OTPs logged and shown in the local demo UI)
+PASS  routing   ROUTING_PROVIDER=haversine [local] local haversine routing ready (no network call; deterministic fallback)
+PASS  geocoder  GEOCODER_PROVIDER=local [local] bundled local places geocoder ready (no network call)
+PASS  email     EMAIL_PROVIDER=mock [mock ] mock outbox ready (emails stored in the viewable outbox collection)
+PASS  storage   STORAGE_PROVIDER=local [local] local filesystem storage ready (backend uploads directory)
+PASS  push      PUSH_PROVIDER=mock [mock ] mock web push ready (attempts logged/persisted, no network call)
+[providers] 7/7 passed (0 live, 7 mock/local)
+```
+
+Inside the Compose API container:
+
+```bash
+docker compose --env-file backend/.env exec api npm run check:providers
+```
+
+`check:providers` exits `0` when all selected providers pass and `1` when a configuration variable is missing or a live ping fails.
+
+## External HTTP rules
+
+All live provider calls go through `backend/src/services/externalHttp.service.js`, which centralizes:
+
+- request timeouts via `AbortController`
+- bounded retries with exponential backoff for network errors, `429`, and `5xx`
+- per-host minimum interval rate limiting (Nominatim uses 1000 ms = max 1 request/second)
+- optional in-memory response caching
+- an optional fallback callback so outages can degrade instead of crashing requests
+
+Live pings are intentionally harmless (`GET`/`HEAD` read or health endpoints, a TCP connect for SMTP, or local VAPID key validation). They do not create payments, send SMS/email, upload files, or deliver notifications.
+
+## Notes for later phases
+
+Phase 0 registers the catalog, selection, startup logging, fail-fast validation, live pings, and mock/local providers. Later phases add the domain workflows on top of these same providers (pricing/routing/geocoding in Phase 1, driver documents on storage in Phase 2, OTP/payments/cancellation/email in Phase 3, and Web Push in Phase 5). Real credentials are connected one provider at a time in Phase 7; never commit real keys or local `.env` files.

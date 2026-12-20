@@ -17,6 +17,10 @@ jobs:
     name: API tests and Redis verification
     runs-on: ubuntu-latest
 
+    defaults:
+      run:
+        working-directory: backend
+
     services:
       mongo:
         image: mongo:8.0
@@ -39,6 +43,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: backend/package-lock.json
 
       - name: Install API dependencies
         run: npm ci
@@ -67,6 +72,12 @@ jobs:
 
       - name: Run API integration tests
         run: npm test
+
+      - name: Check provider configuration (mock/local defaults)
+        run: npm run check:providers
+        env:
+          MONGO_URI: mongodb://127.0.0.1:27017/livetrack_ci
+          JWT_ACCESS_SECRET: ci-only-provider-check-secret-that-is-at-least-32-chars
 
       - name: Verify two-instance Redis behavior
         run: npm run verify:redis
@@ -97,6 +108,7 @@ jobs:
       - name: Build customer and driver apps
         run: npm run build
         env:
+          VITE_APP_NAME: YOURAPP
           VITE_API_URL: http://localhost:4000
 
   docker:
@@ -108,6 +120,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: docker/setup-buildx-action@v3
+
+      - name: Validate development Compose config
+        run: docker compose config --quiet
 
       - name: Validate production Compose config
         run: docker compose --env-file deploy/.env.production.example -f deploy/docker-compose.prod.yml config --quiet
@@ -131,7 +146,8 @@ jobs:
       - name: Build API image
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: ./backend
+          file: ./backend/Dockerfile
           push: false
           tags: livetrack-api:ci
           cache-from: type=gha,scope=api
@@ -145,6 +161,7 @@ jobs:
           tags: livetrack-customer:ci
           build-args: |
             APP=customer
+            VITE_APP_NAME=YOURAPP
             VITE_API_URL=http://localhost:4000
             VITE_OTHER_APP_URL=http://localhost:5174
           cache-from: type=gha,scope=customer
@@ -158,6 +175,7 @@ jobs:
           tags: livetrack-driver:ci
           build-args: |
             APP=driver
+            VITE_APP_NAME=YOURAPP
             VITE_API_URL=http://localhost:4000
             VITE_OTHER_APP_URL=http://localhost:5173
           cache-from: type=gha,scope=driver

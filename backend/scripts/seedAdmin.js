@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
+import { branding } from '../src/config/branding.js';
 import { connectDb, disconnectDb } from '../src/config/db.js';
 import { env } from '../src/config/env.js';
 import { ROLES } from '../src/constants/roles.js';
@@ -9,7 +10,7 @@ import { registerSchema } from '../src/validators/auth.validator.js';
 async function seedAdmin() {
   // Reuse the registration rules for name, email, and password.
   const parsed = registerSchema.safeParse({
-    name: env.ADMIN_NAME?.trim() || 'LiveTrack Admin',
+    name: env.ADMIN_NAME?.trim() || branding.adminDefaultName,
     email: env.ADMIN_EMAIL,
     password: env.ADMIN_PASSWORD,
     role: ROLES.CUSTOMER,

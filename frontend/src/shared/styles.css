@@ -1,20 +1,6 @@
 :root {
-  --bg: #f2f6fa;
-  --card: #ffffff;
-  --text: #122033;
-  --muted: #64748b;
-  --border: #dbe4ee;
-  --brand: #0f2a43;
-  --brand-soft: #e8eef5;
-  --accent: #0b7a75;
-  --accent-strong: #075e5a;
-  --accent-soft: #e4f3f1;
-  --danger: #b42318;
-  --danger-soft: #fee4e2;
-  --warning: #b54708;
-  --warning-soft: #fef0c7;
-  --success: #067647;
-  --success-soft: #dcfae6;
+  /* Color custom properties are applied by src/shared/theme.js (the single
+     frontend theme source) in each app's main.jsx before render. */
   --shadow-sm: 0 1px 2px rgba(15, 42, 67, 0.06), 0 1px 3px rgba(15, 42, 67, 0.08);
   --shadow-md: 0 10px 28px rgba(15, 42, 67, 0.1);
   --radius: 14px;
@@ -40,8 +26,8 @@ body,
 
 body {
   background:
-    radial-gradient(circle at 12% -10%, rgba(11, 122, 117, 0.11), transparent 34rem),
-    radial-gradient(circle at 90% 0%, rgba(15, 42, 67, 0.08), transparent 30rem),
+    radial-gradient(circle at 12% -10%, var(--accent-glow), transparent 34rem),
+    radial-gradient(circle at 90% 0%, var(--brand-glow), transparent 30rem),
     var(--bg);
 }
 
@@ -137,7 +123,7 @@ textarea {
   font-weight: 800;
   font-size: 0.9rem;
   letter-spacing: 0.03em;
-  box-shadow: 0 6px 14px rgba(11, 122, 117, 0.25);
+  box-shadow: 0 6px 14px var(--accent-border);
 }
 
 .brand-mark.large {
@@ -380,14 +366,14 @@ textarea {
   padding: 0.75rem 0.95rem;
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
-  border: 1px solid rgba(11, 122, 117, 0.25);
+  border: 1px solid var(--accent-border);
   color: var(--accent-strong);
   font-size: 0.9rem;
 }
 
 .notice.error {
   background: var(--danger-soft);
-  border-color: rgba(180, 35, 24, 0.25);
+  border-color: var(--danger-border);
   color: var(--danger);
 }
 
@@ -429,9 +415,9 @@ textarea {
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, #0e8a83, var(--accent));
+  background: linear-gradient(180deg, var(--accent-bright), var(--accent));
   color: #fff;
-  box-shadow: 0 4px 12px rgba(11, 122, 117, 0.25);
+  box-shadow: 0 4px 12px var(--accent-border);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -450,7 +436,7 @@ textarea {
 
 .btn-danger {
   background: #fff;
-  border-color: rgba(180, 35, 24, 0.35);
+  border-color: var(--danger-strong-border);
   color: var(--danger);
 }
 
@@ -495,7 +481,7 @@ textarea {
 }
 
 .field > span {
-  color: #334155;
+  color: var(--text-strong);
 }
 
 .field input,
@@ -521,7 +507,7 @@ textarea {
 .field textarea:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(11, 122, 117, 0.15);
+  box-shadow: 0 0 0 3px var(--accent-focus);
 }
 
 .field.inline {
@@ -610,7 +596,7 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
-  color: #334155;
+  color: var(--text-strong);
   font-size: 0.9rem;
 }
 
@@ -758,7 +744,7 @@ textarea {
 .route-stop p {
   font-size: 0.87rem;
   line-height: 1.4;
-  color: #334155;
+  color: var(--text-strong);
   margin-top: 0.12rem;
 }
 

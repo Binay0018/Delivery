@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
+import { THEME } from '../theme.js';
 import NotificationBell from './NotificationBell.jsx';
 
 export default function Layout({
@@ -16,7 +17,7 @@ export default function Layout({
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark" aria-hidden="true">
-            LT
+            {THEME.logoText}
           </div>
           <div>
             <p className="brand-name">{appName}</p>
@@ -59,7 +60,7 @@ export default function Layout({
       <main className="page">{children}</main>
 
       <footer className="footer">
-        <span>LiveTrack · {appName}</span>
+        <span>{appName}</span>
         <span>
           Map data ©{' '}
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">

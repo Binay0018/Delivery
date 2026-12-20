@@ -1,0 +1,485 @@
+#!/usr/bin/env node
+/**
+ * Driver simulator for demos and local testing without real phones.
+ *
+ * - Creates/logs in demo driver accounts through the public API.
+ * - Marks each demo driver online (Phase 2 wires this to the real
+ *   availability endpoint/socket event; Phase 0 logs the online state).
+ * - Optionally assigns pending orders round-robin when admin credentials are
+ *   configured (`--auto-assign`).
+ * - Moves each assigned driver along the pickup -> dropoff route and posts
+ *   the same REST location updates that the driver app sends.
+ *
+ * Usage:
+ *   npm run simulate:drivers
+ *   npm run simulate:drivers -- --once --auto-assign
+ *   npm run simulate:drivers -- --ticks=10 --interval-ms=1000
+ *
+ * Environment:
+ *   SIMULATE_API_URL            default http://localhost:4000
+ *   SIMULATE_DRIVER_COUNT       default 2
+ *   SIMULATE_DRIVER_EMAILS      comma-separated override (driver1@yourapp.dev,...)
+ *   SIMULATE_DRIVER_PASSWORD    default Driver@12345
+ *   SIMULATE_ADMIN_EMAIL / SIMULATE_ADMIN_PASSWORD
+ *   SIMULATE_AUTO_ASSIGN=true   optional round-robin assignment of pending orders
+ *   SIMULATE_INTERVAL_MS        default 2000
+ *   SIMULATE_SPEED_KPH          default 25
+ *   SIMULATE_MAX_TICKS          default 0 (run until interrupted)
+ */
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import { advanceAlongRoute, bearingDegrees, haversineMeters } from '../src/utils/geo.js';
+
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(scriptDir, '../.env'), quiet: true });
+
+const TRACKABLE = new Set(['assigned', 'picked_up', 'in_transit']);
+const DEFAULT_DRIVER_PASSWORD = 'Driver@12345';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function printHelp() {
+  console.log(`Driver simulator (YOURAPP)
+
+Options:
+  --once              Run one tick, then exit.
+  --auto-assign       Assign pending orders round-robin using admin credentials.
+  --ticks=N           Stop after N ticks (default: run until Ctrl+C).
+  --interval-ms=N     Delay between ticks (default: 2000).
+  --speed-kph=N       Simulated driving speed (default: 25).
+  --help              Show this help.
+
+Environment overrides:
+  SIMULATE_API_URL, SIMULATE_DRIVER_COUNT, SIMULATE_DRIVER_EMAILS,
+  SIMULATE_DRIVER_PASSWORD, SIMULATE_ADMIN_EMAIL, SIMULATE_ADMIN_PASSWORD,
+  SIMULATE_AUTO_ASSIGN, SIMULATE_INTERVAL_MS, SIMULATE_SPEED_KPH,
+  SIMULATE_MAX_TICKS
+
+Demo driver accounts (created on first run if missing):
+  driver1@yourapp.dev / Driver@12345
+  driver2@yourapp.dev / Driver@12345`);
+}
+
+function parseCli(argv) {
+  const options = {
+    once: false,
+    autoAssign: false,
+    help: false,
+    ticks: null,
+    intervalMs: null,
+    speedKph: null,
+  };
+
+  for (const arg of argv) {
+    if (arg === '--help' || arg === '-h') options.help = true;
+    else if (arg === '--once') options.once = true;
+    else if (arg === '--auto-assign') options.autoAssign = true;
+    else if (arg.startsWith('--ticks=')) options.ticks = Number(arg.slice('--ticks='.length));
+    else if (arg.startsWith('--interval-ms=')) {
+      options.intervalMs = Number(arg.slice('--interval-ms='.length));
+    } else if (arg.startsWith('--speed-kph=')) {
+      options.speedKph = Number(arg.slice('--speed-kph='.length));
+    } else {
+      throw new Error(`Unknown option: ${arg} (use --help)`);
+    }
+  }
+
+  return options;
+}
+
+async function apiRequest(baseUrl, urlPath, { method = 'GET', token, body } = {}) {
+  const headers = { Accept: 'application/json' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let response;
+  try {
+    response = await fetch(`${baseUrl}${urlPath}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch (error) {
+    throw new Error(
+      `Cannot reach API at ${baseUrl}${urlPath}: ${error?.message || error}`,
+    );
+  }
+
+  const text = await response.text();
+  let payload = null;
+  try {
+    payload = text ? JSON.parse(text) : null;
+  } catch {
+    payload = { raw: text };
+  }
+
+  if (!response.ok) {
+    const error = new Error(
+      payload?.error?.message || `HTTP ${response.status} from ${urlPath}`,
+    );
+    error.status = response.status;
+    error.code = payload?.error?.code;
+    throw error;
+  }
+
+  return payload;
+}
+
+function envNumber(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function buildDriverSpecs() {
+  const emailOverride = (process.env.SIMULATE_DRIVER_EMAILS || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+
+  const count = Math.max(
+    1,
+    Number(process.env.SIMULATE_DRIVER_COUNT) || 2,
+  );
+
+  const emails =
+    emailOverride.length > 0
+      ? emailOverride
+      : Array.from({ length: count }, (_, index) => `driver${index + 1}@yourapp.dev`);
+
+  const password = process.env.SIMULATE_DRIVER_PASSWORD || DEFAULT_DRIVER_PASSWORD;
+
+  return emails.map((email, index) => ({
+    name: `Demo Driver ${index + 1}`,
+    email: email.toLowerCase(),
+    password,
+  }));
+}
+
+async function ensureDriver(baseUrl, spec) {
+  let session;
+  try {
+    session = await apiRequest(baseUrl, '/api/v1/auth/register', {
+      method: 'POST',
+      body: {
+        name: spec.name,
+        email: spec.email,
+        password: spec.password,
+        role: 'driver',
+      },
+    });
+  } catch (error) {
+    if (error.status !== 409) throw error;
+    session = await apiRequest(baseUrl, '/api/v1/auth/login', {
+      method: 'POST',
+      body: { email: spec.email, password: spec.password },
+    });
+  }
+
+  const driver = session.data.user;
+  console.log(
+    `[simulate] ${driver.email} online (id=${driver.id}, Phase 2 will publish real availability)`,
+  );
+  return {
+    id: driver.id,
+    name: driver.name,
+    email: driver.email,
+    accessToken: session.data.accessToken,
+  };
+}
+
+async function loginAdminIfConfigured(baseUrl) {
+  const email = process.env.SIMULATE_ADMIN_EMAIL || process.env.ADMIN_EMAIL;
+  const password = process.env.SIMULATE_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD;
+  if (!email || !password) return null;
+
+  try {
+    const session = await apiRequest(baseUrl, '/api/v1/auth/login', {
+      method: 'POST',
+      body: { email, password },
+    });
+    return { email, accessToken: session.data.accessToken };
+  } catch (error) {
+    console.warn(`[simulate] Admin login skipped: ${error.message}`);
+    return null;
+  }
+}
+
+async function assignPendingOrders(baseUrl, admin, drivers) {
+  if (!admin || drivers.length === 0) return 0;
+
+  const response = await apiRequest(baseUrl, '/api/v1/orders?status=pending&limit=100', {
+    token: admin.accessToken,
+  });
+  const pending = (response.data?.orders || []).filter(
+    (order) => order.status === 'pending' && !order.driver,
+  );
+
+  let assigned = 0;
+  for (let index = 0; index < pending.length; index += 1) {
+    const order = pending[index];
+    const driver = drivers[index % drivers.length];
+    try {
+      await apiRequest(baseUrl, `/api/v1/orders/${order.id}/assign`, {
+        method: 'PATCH',
+        token: admin.accessToken,
+        body: { driverId: driver.id },
+      });
+      assigned += 1;
+      console.log(
+        `[simulate] assigned order ${order.orderNumber} to ${driver.email}`,
+      );
+    } catch (error) {
+      console.warn(
+        `[simulate] could not assign order ${order.orderNumber}: ${error.message}`,
+      );
+    }
+  }
+
+  if (assigned > 0) console.log(`[simulate] assigned ${assigned} pending order(s)`);
+  return assigned;
+}
+
+/**
+ * One simulation tick for one driver: fetch assigned orders and send the next
+ * plausible location ping along each active route.
+ */
+async function tickDriver({
+  baseUrl,
+  driver,
+  state,
+  intervalSeconds,
+  speedKph,
+}) {
+  const response = await apiRequest(baseUrl, '/api/v1/orders?limit=100', {
+    token: driver.accessToken,
+  });
+  const orders = (response.data?.orders || []).filter((order) =>
+    TRACKABLE.has(order.status),
+  );
+
+  if (orders.length === 0) {
+    console.log(`[simulate] ${driver.email}: no active deliveries`);
+    return { sent: 0, active: 0 };
+  }
+
+  let sent = 0;
+  for (const order of orders) {
+    const pickup = order.pickup;
+    const dropoff = order.dropoff;
+    if (
+      !Number.isFinite(pickup?.lat) ||
+      !Number.isFinite(pickup?.lng) ||
+      !Number.isFinite(dropoff?.lat) ||
+      !Number.isFinite(dropoff?.lng)
+    ) {
+      console.warn(
+        `[simulate] skipping ${order.orderNumber}: pickup/dropoff coordinates missing`,
+      );
+      continue;
+    }
+
+    const key = order.id;
+    const orderState = state.get(key) || {
+      distance: 0,
+      lastStatus: null,
+      atDestination: false,
+    };
+
+    if (orderState.lastStatus !== order.status) {
+      orderState.lastStatus = order.status;
+      if (order.status === 'picked_up' && orderState.distance === 0) {
+        console.log(
+          `[simulate] ${driver.email} is moving order ${order.orderNumber} toward dropoff`,
+        );
+      }
+    }
+
+    const total = haversineMeters(pickup, dropoff);
+    let reading;
+
+    if (order.status === 'assigned') {
+      // Wait at the pickup point until the driver marks the order picked up.
+      if (orderState.atPickupSent) {
+        state.set(key, orderState);
+        continue;
+      }
+      orderState.atPickupSent = true;
+      reading = {
+        lat: pickup.lat,
+        lng: pickup.lng,
+        accuracyMeters: 8,
+        heading: Number(bearingDegrees(pickup, dropoff).toFixed(1)),
+        speedKph: 0,
+      };
+    } else {
+      const stepMeters = (speedKph * 1000 * intervalSeconds) / 3600;
+      orderState.distance = Math.min(total, orderState.distance + stepMeters);
+      const progress = advanceAlongRoute(pickup, dropoff, orderState.distance);
+      orderState.atDestination = progress.reached;
+
+      if (orderState.atDestination && orderState.atDestinationSent) {
+        state.set(key, orderState);
+        continue;
+      }
+      if (orderState.atDestination) orderState.atDestinationSent = true;
+
+      reading = {
+        lat: progress.point.lat,
+        lng: progress.point.lng,
+        accuracyMeters: 8,
+        heading: progress.heading,
+        speedKph: progress.reached ? 0 : Number(speedKph.toFixed(1)),
+      };
+    }
+
+    try {
+      await apiRequest(baseUrl, `/api/v1/orders/${order.id}/location`, {
+        method: 'POST',
+        token: driver.accessToken,
+        body: reading,
+      });
+      sent += 1;
+      state.set(key, orderState);
+
+      if (order.status !== 'assigned') {
+        const remaining = Math.max(0, total - orderState.distance);
+        console.log(
+          `[simulate] ${driver.email} -> ${order.orderNumber} ` +
+            `(${reading.lat.toFixed(5)}, ${reading.lng.toFixed(5)}) ` +
+            `${Math.round(remaining)} m remaining`,
+        );
+      }
+    } catch (error) {
+      console.warn(
+        `[simulate] location update for ${order.orderNumber} failed: ${error.message}`,
+      );
+    }
+  }
+
+  // Drop state for orders no longer in the active list.
+  const activeIds = new Set(orders.map((order) => order.id));
+  for (const key of state.keys()) {
+    if (!activeIds.has(key)) state.delete(key);
+  }
+
+  return { sent, active: orders.length };
+}
+
+async function main() {
+  let cli;
+  try {
+    cli = parseCli(process.argv.slice(2));
+  } catch (error) {
+    console.error(`[simulate] ${error.message}`);
+    process.exitCode = 1;
+    return;
+  }
+  if (cli.help) {
+    printHelp();
+    return;
+  }
+
+  const baseUrl = String(
+    process.env.SIMULATE_API_URL || `http://localhost:${process.env.PORT || 4000}`,
+  ).replace(/\/+$/, '');
+
+  const intervalMs = cli.intervalMs ?? envNumber('SIMULATE_INTERVAL_MS', 2000);
+  const speedKph = cli.speedKph ?? envNumber('SIMULATE_SPEED_KPH', 25);
+  const once = cli.once || process.env.SIMULATE_ONCE === 'true';
+  const autoAssign = cli.autoAssign || process.env.SIMULATE_AUTO_ASSIGN === 'true';
+  const requestedTicks = cli.ticks ?? envNumber('SIMULATE_MAX_TICKS', 0);
+
+  if (!Number.isFinite(intervalMs) || intervalMs < 100) {
+    throw new Error('interval-ms must be a number >= 100');
+  }
+  if (!Number.isFinite(speedKph) || speedKph <= 0) {
+    throw new Error('speed-kph must be a positive number');
+  }
+
+  console.log(
+    `[simulate] API ${baseUrl} | speed ${speedKph} km/h | tick ${intervalMs} ms` +
+      `${once ? ' | once' : ''}${autoAssign ? ' | auto-assign' : ''}`,
+  );
+
+  const drivers = [];
+  for (const spec of buildDriverSpecs()) {
+    drivers.push(await ensureDriver(baseUrl, spec));
+  }
+
+  let admin = null;
+  if (autoAssign) {
+    admin = await loginAdminIfConfigured(baseUrl);
+    if (!admin) {
+      console.warn(
+        '[simulate] --auto-assign needs SIMULATE_ADMIN_EMAIL/SIMULATE_ADMIN_PASSWORD (or ADMIN_EMAIL/ADMIN_PASSWORD)',
+      );
+    } else {
+      await assignPendingOrders(baseUrl, admin, drivers);
+    }
+  } else {
+    console.log(
+      '[simulate] assign orders to these driver IDs from the admin UI/API, or pass --auto-assign with admin credentials.',
+    );
+  }
+
+  const intervalSeconds = intervalMs / 1000;
+  const state = new Map();
+  let ticks = 0;
+  let totalSent = 0;
+  let stopping = false;
+
+  const stop = () => {
+    stopping = true;
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+
+  const maxTicks = once ? 1 : Math.max(0, Math.floor(requestedTicks || 0));
+
+  while (!stopping && (maxTicks === 0 || ticks < maxTicks)) {
+    ticks += 1;
+
+    if (autoAssign && admin && ticks > 1) {
+      try {
+        await assignPendingOrders(baseUrl, admin, drivers);
+      } catch (error) {
+        console.warn(`[simulate] auto-assign failed: ${error.message}`);
+      }
+    }
+
+    for (const driver of drivers) {
+      if (stopping) break;
+      try {
+        const result = await tickDriver({
+          baseUrl,
+          driver,
+          state,
+          intervalSeconds,
+          speedKph,
+        });
+        totalSent += result.sent;
+      } catch (error) {
+        console.warn(`[simulate] ${driver.email} tick failed: ${error.message}`);
+      }
+    }
+
+    if (maxTicks !== 0 && ticks >= maxTicks) break;
+    if (stopping) break;
+    await sleep(intervalMs);
+  }
+
+  console.log(
+    `[simulate] finished after ${ticks} tick(s); sent ${totalSent} location update(s).`,
+  );
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(`[simulate] Failed: ${error?.message || error}`);
+    process.exitCode = 1;
+  });
+}

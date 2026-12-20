@@ -2,6 +2,7 @@
 // dotenv does NOT override existing process.env values, so these win over .env.
 process.env.NODE_ENV = 'test';
 process.env.PORT = '4000';
+process.env.APP_NAME = 'YOURAPP';
 
 // Tests drop and recreate data, so they only ever use an explicit *_test database.
 process.env.MONGO_URI =
@@ -18,6 +19,16 @@ process.env.BCRYPT_ROUNDS = '4'; // fast hashing in tests only
 process.env.CORS_ORIGINS = 'http://localhost:5173,http://localhost:5174';
 process.env.COOKIE_SECURE = 'false';
 process.env.COOKIE_SAME_SITE = 'lax';
+
+// Provider selections are deterministic in tests: always the no-credential
+// mock/local providers unless a test builds its own provider set/config.
+process.env.PAYMENT_PROVIDER = 'mock';
+process.env.SMS_PROVIDER = 'mock';
+process.env.ROUTING_PROVIDER = 'haversine';
+process.env.GEOCODER_PROVIDER = 'local';
+process.env.EMAIL_PROVIDER = 'mock';
+process.env.STORAGE_PROVIDER = 'local';
+process.env.PUSH_PROVIDER = 'mock';
 
 // Redis is disabled by default so the test suite only needs MongoDB.
 // Set TEST_REDIS_URL to exercise Redis manually; tests still use memory

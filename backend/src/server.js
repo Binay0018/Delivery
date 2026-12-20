@@ -1,8 +1,10 @@
 import http from 'node:http';
 import app from './app.js';
+import { branding } from './config/branding.js';
 import { connectDb, disconnectDb } from './config/db.js';
 import { env } from './config/env.js';
 import { disconnectRedis, initRedis } from './config/redis.js';
+import { logActiveProviders } from './providers/index.js';
 import { closeSocketServer, initSocketServer } from './realtime/socket.js';
 
 let server = null;
@@ -12,6 +14,7 @@ let isShuttingDown = false;
 async function start() {
   const connection = await connectDb(env.MONGO_URI);
   console.log(`[db] Connected to MongoDB (database: ${connection.name})`);
+  logActiveProviders();
 
   // Redis is optional. If it is configured, the shared client powers the
   // Socket.IO adapter, rate-limit counters, and the cache-aside layer.
@@ -28,7 +31,7 @@ async function start() {
     });
   });
 
-  console.log(`[api] LiveTrack API listening on port ${env.PORT} (${env.NODE_ENV})`);
+  console.log(`[api] ${branding.appName} API listening on port ${env.PORT} (${env.NODE_ENV})`);
   console.log('[socket] Socket.IO ready at /socket.io');
 }
 

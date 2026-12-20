@@ -1,6 +1,6 @@
-# LiveTrack — README & Interview Guide
+# YOURAPP — README & Interview Guide
 
-LiveTrack is a real-time delivery tracking platform built in **6 days × 2 hours/day** (Days 1–5 core build, Day 6 cloud deployment) as a fresher full-stack portfolio project.
+YOURAPP (working name; configurable via `APP_NAME` / `VITE_APP_NAME`) is a real-time delivery tracking platform built in **6 days × 2 hours/day** (Days 1–5 core build, Day 6 cloud deployment) as a fresher full-stack portfolio project.
 
 **Stack:** React + Vite (customer and driver apps), Node.js + Express, MongoDB, Socket.io, Redis, Docker + Docker Compose, Leaflet/OpenStreetMap, JWT auth, Zod, Jest, GitHub Actions.
 
@@ -14,6 +14,8 @@ This file is both the project README and my interview preparation guide. A new s
 - Mermaid diagrams
 
 > **Day 6 status:** All six days are implemented. The API covers auth/RBAC, orders, live GPS, optional Redis, rate limiting, caching, and notifications; the React/Vite customer and driver apps provide Leaflet/OpenStreetMap live maps and browser GPS sharing. Day 5 added multi-stage frontend Dockerfiles, Nginx SPA config, Compose `customer-web`/`driver-web` services, GitHub Actions CI, and the GHCR image-publish workflow. Day 6 adds a production single-VM stack in `deploy/` (GHCR images, authenticated MongoDB/Redis, Caddy automatic HTTPS on three subdomains, security headers, healthchecks, log rotation), a manual-promotion SSH deployment workflow with post-deploy HTTPS smoke checks, VM bootstrap and MongoDB backup scripts, and CI validation of the production config. Verification: **API 8 suites / 50 tests**, **frontend 2 files / 9 tests**, both Vite production builds, browser end-to-end smoke test, live two-instance Redis verification (`npm run verify:redis`), production `docker compose config`, `caddy validate`, shell syntax checks, and a local production-style stack smoke test (auth, healthchecks, routing, headers, CORS, SPA fallback, Socket.IO handshake, admin seed, backup). The real cloud rollout is documented as an operator step because no cloud VM, DNS domain, or GitHub environment credentials are available in this workspace.
+
+> **Phase 0 status (current):** The repository is now split into `backend/` (API source, tests, scripts, Dockerfile, env template), `frontend/` (customer + driver apps and shared code), `deploy/` (production Compose, Caddy, deploy/backup scripts), and `docs/` (`README.md`, `PROVIDERS.md`, and this guide). A thin root `package.json` provides convenience scripts without shared `node_modules`. Phase 0 added the provider framework (`backend/src/providers/**`, `npm run check:providers`, startup logging, fail-fast credential validation), single-source branding (`APP_NAME` + `frontend/src/shared/theme.js` + `VITE_APP_NAME`), the no-phone driver simulator (`npm run simulate:drivers` + Chrome DevTools Sensors docs), and `docs/PROVIDERS.md`. Verification: **API 9 suites / 58 tests** (the original 8 suites / 50 tests plus new provider/branding/simulator tests), **frontend 3 files / 13 tests** (original 2 / 9 plus theme/branding tests), both frontend builds, `docker compose config`, dev Compose build/up health, production Compose validation, provider checks, and a live smoke test of the simulator/API flow.
 
 ---
 
@@ -42,131 +44,130 @@ This file is both the project README and my interview preparation guide. A new s
 
 ### 2. Project structure
 
+> The tree below shows the current Phase 0 monorepo layout (the Day 1 section originally described the pre-Phase 0 flat API layout).
+
 ```text
 Delivery/
-├── .dockerignore
-├── .env.example              # committed template (safe dev defaults)
-├── .env                      # your local secrets (gitignored)
-├── .gitignore
-├── Dockerfile
-├── docker-compose.yml
-├── jest.config.js
-├── package.json
-├── package-lock.json         # commit this: Docker runs `npm ci`
-├── INTERVIEW_GUIDE.md
-├── scripts/
-│   ├── seedAdmin.js
-│   └── verifyRedis.js        # Day 4 optional two-instance Redis verification
-├── src/
-│   ├── app.js                # Express app: middleware, routes, error handling
-│   ├── server.js             # process bootstrap, DB connect, graceful shutdown
-│   ├── config/
-│   │   ├── db.js
-│   │   └── env.js            # Zod-validated environment variables
-│   ├── constants/
-│   │   └── roles.js
-│   ├── controllers/
-│   │   ├── admin.controller.js
-│   │   └── auth.controller.js
-│   ├── middleware/
-│   │   ├── auth.middleware.js
-│   │   ├── error.middleware.js
-│   │   └── validate.middleware.js
-│   ├── models/
-│   │   ├── refreshToken.model.js
-│   │   └── user.model.js
-│   ├── routes/
-│   │   ├── admin.routes.js
-│   │   ├── auth.routes.js
-│   │   ├── health.routes.js
-│   │   └── index.js
-│   ├── services/
-│   │   ├── admin.service.js
-│   │   ├── auth.service.js
-│   │   └── token.service.js
-│   ├── utils/
-│   │   ├── ApiError.js
-│   │   └── authCookies.js
-│   └── validators/
-│       ├── admin.validator.js
-│       └── auth.validator.js
-└── tests/
-    ├── setupEnv.js
-    ├── app.test.js
-    ├── auth.test.js
-    ├── rbac.test.js
-    └── helpers/
-        ├── db.js
-        └── http.js
+??? backend/                     # API package (its own package.json + node_modules)
+?   ??? backend/src/
+?   ?   ??? app.js               # Express app: middleware, routes, error handling
+?   ?   ??? server.js            # process bootstrap, DB connect, provider log, shutdown
+?   ?   ??? config/              # env.js (Zod), db.js, redis.js, branding.js
+?   ?   ??? constants/           # roles, order status, notification types
+?   ?   ??? controllers/         # auth, admin, orders
+?   ?   ??? middleware/          # auth, validation, rate limit, errors
+?   ?   ??? models/              # users, refresh tokens, orders
+?   ?   ??? routes/              # /api/v1 routers
+?   ?   ??? services/            # auth, token, admin, order, external HTTP
+?   ?   ??? providers/           # catalog, registry, adapters (mock/local/live)
+?   ?   ??? utils/               # ApiError, cookies, IDs, geo helpers
+?   ?   ??? validators/          # Zod request schemas
+?   ??? backend/tests/                   # Jest suites + setupEnv/helpers
+?   ??? backend/scripts/                 # seedAdmin, verifyRedis, checkProviders, simulateDrivers
+?   ??? package.json             # commit this and package-lock.json
+?   ??? package-lock.json        # Docker runs `npm ci`
+?   ??? jest.config.js
+?   ??? Dockerfile               # multi-stage production API image
+?   ??? backend/.env.example             # committed backend env template
+?   ??? backend/.env                     # local secrets (gitignored)
+?   ??? .dockerignore
+??? frontend/                    # Customer + driver Vite apps and shared code
+?   ??? customer/                # customer SPA (:5173)
+?   ??? driver/                  # driver SPA (:5174)
+?   ??? backend/src/shared/              # api, auth, branding, theme, hooks, components
+?   ??? Dockerfile               # multi-stage, APP=customer|driver
+?   ??? backend/.env.example             # VITE_APP_NAME, VITE_API_URL, cross-links
+?   ??? package.json / package-lock.json
+??? deploy/                      # Production single-VM stack and runbook
+??? docs/
+?   ??? README.md                # project README / quick start
+?   ??? PROVIDERS.md             # provider/env/credential table
+?   ??? docs/INTERVIEW_GUIDE.md       # this guide
+??? .github/workflows/           # ci.yml, cd.yml, deploy.yml
+??? docker-compose.yml           # local dev stack (api, mongo, redis, web apps)
+??? package.json                 # thin root convenience scripts (no root node_modules)
+??? .gitignore
 ```
 
 ### 3. Running the project
 
-#### Option A — Local Node development
+#### Option A ? Local Node development
 
-Prerequisites: Node.js 22+ (tested on Node 24; Helmet 9 requires Node 22+), MongoDB running on `127.0.0.1:27017`.
+Prerequisites: Node.js 22.12+ (tested on Node 24), MongoDB running on `127.0.0.1:27017`, and npm. Redis is optional locally.
 
 ```powershell
-# 1. Install dependencies
-npm install
+# From D:\Delivery
+# 1. Install dependencies per package (there is no shared root node_modules)
+npm --prefix backend install
+npm --prefix frontend install
 
-# 2. Create local env file (already created in this workspace; never commit it)
-Copy-Item .env.example .env
+# 2. Create backend/.env from the template (never commit backend/.env)
+Copy-Item backend/.env.example backend/.env
 
 # 3. Create the first admin from ADMIN_NAME / ADMIN_EMAIL / ADMIN_PASSWORD
 npm run seed:admin
 
-# 4. Start API with auto-restart on file changes
-npm run dev
+# 4. Start the API with auto-restart
+npm run dev:backend        # or npm run dev / npm start
 ```
 
-The API is available at `http://localhost:4000/api/v1`.
+The API is available at `http://localhost:4000/api/v1`; customer (`npm run dev:customer`) and driver (`npm run dev:driver`) Vite apps run on 5173/5174.
 
-#### Option B — Docker Compose (API + MongoDB + Redis)
+#### Option B ? Docker Compose (API + MongoDB + Redis + web apps)
 
 ```powershell
 # Build and start all services in the background
-docker compose up -d --build
+docker compose --env-file backend/.env up -d --build
 
-# Create the admin inside the API container (reads ADMIN_* from .env)
-docker compose exec api npm run seed:admin
+# Create the admin inside the API container (reads ADMIN_* from backend/.env)
+docker compose --env-file backend/.env exec api npm run seed:admin
 
-# Check container health
-docker compose ps
-docker compose logs -f api
+# Check container health and logs
+docker compose --env-file backend/.env ps
+docker compose --env-file backend/.env logs -f api
 
 # Stop containers (keeps data volumes)
-docker compose down
+docker compose --env-file backend/.env down
 
 # Stop containers AND delete database/Redis volumes
-docker compose down -v
+docker compose --env-file backend/.env down -v
 ```
 
 Notes:
 
-- Only the API is published to the host: `http://localhost:4000`.
+- Compose defaults work with no `backend/.env` at all (mock/local providers, dev defaults). Pass `--env-file backend/.env` when you want values in `backend/.env` to feed Compose interpolation (custom admin, provider switches, Vite build args).
+- Only the API is published to the host: `http://localhost:4000`; customer/driver web images publish 5173/5174.
 - MongoDB and Redis are reachable only inside the Compose network as `mongo:27017` and `redis:6379`.
-  This avoids port conflicts with a locally installed MongoDB and is closer to production.
-- The Compose stack is a **local development stack**. It uses default dev secrets, no MongoDB auth, no Redis auth, and no TLS. Do not expose it to the internet as-is.
+- The Compose stack is a **local development stack**: dev secrets, no MongoDB auth, no Redis auth, no TLS. Do not expose it to the internet as-is.
 
 #### Environment variables
 
+`backend/src/config/env.js` validates every environment variable with Zod at startup. All new variables are also listed in `backend/.env.example`, `docker-compose.yml`, and `deploy/.env.production.example`. Production Compose and `.env.production` details are in `deploy/README.md`.
+
 | Variable | Purpose | Default / example |
 |---|---|---|
+| `APP_NAME` | Backend product display name (one place for backend branding) | `YOURAPP` |
 | `NODE_ENV` | Runtime mode | `development` |
 | `PORT` | API port | `4000` |
-| `MONGO_URI` | MongoDB connection string (local dev/tests) | `mongodb://127.0.0.1:27017/livetrack` |
-| `JWT_ACCESS_SECRET` | HMAC secret for access tokens (min 32 chars) | dev-only example in `.env.example` |
+| `MONGO_URI` | MongoDB connection string | `mongodb://127.0.0.1:27017/livetrack` (Compose overrides to `mongo:27017`) |
+| `JWT_ACCESS_SECRET` | HMAC secret for access tokens (min 32 chars) | dev-only example in `backend/.env.example` |
 | `JWT_ACCESS_EXPIRES_IN` | Access token lifetime | `15m` |
-| `JWT_ISSUER` / `JWT_AUDIENCE` | `iss` / `aud` claims, verified on every request | `livetrack-api` / `livetrack-clients` |
-| `REFRESH_TOKEN_TTL_DAYS` | Refresh token lifetime | `7` |
-| `BCRYPT_ROUNDS` | bcrypt cost factor (4–15) | `12` |
-| `CORS_ORIGINS` | Comma-separated allowed frontend origins | `http://localhost:5173,http://localhost:5174` |
-| `COOKIE_SECURE` | Send refresh cookie only over HTTPS | `false` locally, `true` in production |
-| `COOKIE_SAME_SITE` | CSRF protection level for the cookie | `lax` |
-| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Seed script only | dev values in `.env.example` |
-
-In Compose, `MONGO_URI` is overridden to `mongodb://mongo:27017/livetrack`, and `.env` values are interpolated into the `api` service's `environment`.
+| `JWT_ISSUER` / `JWT_AUDIENCE` | `iss` / `aud` claims, verified on every request | `yourapp-api` / `yourapp-clients` |
+| `REFRESH_TOKEN_TTL_DAYS`, `BCRYPT_ROUNDS` | Refresh token lifetime and bcrypt cost | `7`, `12` |
+| `LOCATION_RETENTION_DAYS`, `NOTIFICATION_RETENTION_DAYS` | MongoDB TTL retention | `7`, `30` |
+| `REDIS_URL`, `REDIS_REQUIRED`, `REDIS_CONNECT_TIMEOUT_MS` | Optional Redis + fail/degrade policy | blank, `false`, `3000` |
+| `AUTH_RATE_LIMIT_*`, `LOCATION_RATE_LIMIT_*`, `ORDER_CACHE_TTL_SECONDS`, `LOCATION_CACHE_TTL_SECONDS` | Rate limits and cache TTLs | `60/20`, `60/120`, `30`, `5` |
+| `TRUST_PROXY`, `CORS_ORIGINS`, `COOKIE_SECURE`, `COOKIE_SAME_SITE` | Proxy, browser and cookie security | `false`, localhost 5173/5174, `false`, `lax` |
+| `PAYMENT_PROVIDER` | Payments provider: `mock` or `razorpay` | `mock` |
+| `SMS_PROVIDER` | SMS/OTP provider: `mock`, `twilio`, or `msg91` | `mock` |
+| `ROUTING_PROVIDER` | Routing/ETA provider: `haversine` or `osrm` | `haversine` |
+| `GEOCODER_PROVIDER` | Geocoder: `local` or `nominatim` | `local` |
+| `EMAIL_PROVIDER` | Email: `mock` or `smtp` | `mock` |
+| `STORAGE_PROVIDER` | Storage: `local` or `s3` | `local` |
+| `PUSH_PROVIDER` | Web Push: `mock` or `webpush` | `mock` |
+| Provider credential/base-URL variables | Real provider credentials required only when that real provider is selected; see `docs/PROVIDERS.md` | blank (never commit real values) |
+| `VITE_APP_NAME` (frontend build arg) | Frontend product display name (single source for UI titles/logo mark) | `YOURAPP` |
+| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Seed script only | `YOURAPP Admin`, `admin@yourapp.dev`, dev password example |
 
 ### 4. API reference
 
@@ -325,9 +326,9 @@ docker stop livetrack-test-mongo
 
 What the tests cover:
 
-- **`tests/app.test.js`** — health endpoint, security headers, 404 shape, malformed JSON, oversized body, CORS allow/deny.
-- **`tests/auth.test.js`** — registration, email normalization and duplicates, rejected admin self-registration and mass-assignment attempts, password hashing, login with generic errors, JWT claims, `/me`, expired/missing/invalid access tokens, refresh rotation, old-token replay revokes the family, two concurrent refreshes with the same token (at most one succeeds, no active token remains), separate sessions stay isolated, missing/unknown/expired refresh tokens, logout idempotency.
-- **`tests/rbac.test.js`** — 401 vs 403, admin-only list, role filter, pagination, strict query validation, immediate role-change effect on existing access tokens, self-demotion guard, invalid IDs.
+- **`backend/tests/app.test.js`** — health endpoint, security headers, 404 shape, malformed JSON, oversized body, CORS allow/deny.
+- **`backend/tests/auth.test.js`** — registration, email normalization and duplicates, rejected admin self-registration and mass-assignment attempts, password hashing, login with generic errors, JWT claims, `/me`, expired/missing/invalid access tokens, refresh rotation, old-token replay revokes the family, two concurrent refreshes with the same token (at most one succeeds, no active token remains), separate sessions stay isolated, missing/unknown/expired refresh tokens, logout idempotency.
+- **`backend/tests/rbac.test.js`** — 401 vs 403, admin-only list, role filter, pagination, strict query validation, immediate role-change effect on existing access tokens, self-demotion guard, invalid IDs.
 
 #### Manual smoke test (PowerShell, local API or Docker API)
 
@@ -371,7 +372,7 @@ try {
 }
 
 # 6. Login as the seeded admin
-$adminBody = @{ email = 'admin@livetrack.dev'; password = 'Admin@12345' } | ConvertTo-Json
+$adminBody = @{ email = 'admin@yourapp.dev'; password = 'Admin@12345' } | ConvertTo-Json
 $admin = Invoke-RestMethod -Method Post -Uri "$base/auth/login" `
   -ContentType 'application/json' -Body $adminBody
 $adminHeaders = @{ Authorization = "Bearer $($admin.data.accessToken)" }
@@ -410,21 +411,21 @@ Commit everything except secrets and generated folders:
 
 ```powershell
 git init   # only if this folder is not a Git repository yet
-git add .env.example .gitignore .dockerignore Dockerfile docker-compose.yml package.json package-lock.json jest.config.js src scripts tests INTERVIEW_GUIDE.md
+git add backend frontend deploy docs .github docker-compose.yml package.json .gitignore
 git commit -m "feat(day1): scaffold API with JWT auth, refresh rotation, RBAC and Docker"
 ```
 
 Commit:
 
-- `package.json` **and** `package-lock.json` (Docker runs `npm ci`; reproducible installs need the lockfile)
-- `src/`, `scripts/`, `tests/`
-- `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `.gitignore`
-- `.env.example`
-- `INTERVIEW_GUIDE.md`
+- `backend/package.json` **and** `backend/package-lock.json` (Docker runs `npm ci`; reproducible installs need the lockfile)
+- `backend/src/`, `backend/scripts/`, `backend/tests/`
+- `backend/Dockerfile`, `docker-compose.yml`, `backend/.dockerignore`, `.gitignore`
+- `backend/.env.example` (and `frontend/.env.example`)
+- `docs/INTERVIEW_GUIDE.md`
 
 Do **not** commit:
 
-- `.env` (real secrets; already in `.gitignore`)
+- `backend/.env` (real secrets; already in `.gitignore`)
 - `node_modules/`
 - `coverage/`, logs
 
@@ -534,11 +535,11 @@ Each concept is explained first in plain language, then at interview depth.
 **Simply:** The app checks all required settings before it starts. If `JWT_ACCESS_SECRET` is missing or too short, the process crashes immediately with a clear message instead of issuing insecure tokens at runtime.
 
 **In depth:**
-- `dotenv` loads `.env` into `process.env` for local development. It does **not** override variables that already exist, so Docker, CI, and tests stay in control.
+- `dotenv` loads `backend/.env` into `process.env` for local development. It does **not** override variables that already exist, so Docker, CI, and tests stay in control.
 - Zod parses strings from the environment (`PORT`, `BCRYPT_ROUNDS`, booleans) into typed values and applies constraints (`min(32)` on the JWT secret, enum for `COOKIE_SAME_SITE`, cross-field rule requiring `COOKIE_SECURE=true` when `SameSite=None`).
 - `Object.freeze(parsed.data)` prevents accidental mutation at runtime.
-- Secrets belong in environment variables or a secrets manager, never in Git. `.env` is ignored and only `.env.example` is committed.
-- Docker Compose interpolates `${VARS}` from `.env` into the `api` service. Variables in `.env` are **not** automatically visible inside containers unless listed under `environment` or `env_file`.
+- Secrets belong in environment variables or a secrets manager, never in Git. `backend/.env` is ignored and only `backend/.env.example` is committed.
+- Docker Compose interpolates `${VARS}` from `backend/.env` into the `api` service. Variables in `backend/.env` are **not** automatically visible inside containers unless listed under `environment` or `env_file`.
 
 #### 8.3 Password storage: bcrypt, salts, and cost factor
 
@@ -593,7 +594,7 @@ Each concept is explained first in plain language, then at interview depth.
 **Simply:** Each user has a role. Each protected route lists which roles may access it. `authorize('admin')` blocks everyone else.
 
 **In depth:**
-- Roles are constants in `src/constants/roles.js` and enforced at three layers: Zod (public registration only allows `customer`/`driver`), Mongoose enum (database rejects unknown roles), and route middleware (`authorize(ROLES.ADMIN)`).
+- Roles are constants in `backend/src/constants/roles.js` and enforced at three layers: Zod (public registration only allows `customer`/`driver`), Mongoose enum (database rejects unknown roles), and route middleware (`authorize(ROLES.ADMIN)`).
 - Middleware order on admin routes: `authenticate` (401 if missing/invalid token) → `authorize(ROLES.ADMIN)` (403 if authenticated but wrong role) → `validate` (400 if input invalid) → controller.
 - **401 vs 403:** 401 means "not authenticated" (or token invalid/expired). 403 means "authenticated, but not allowed".
 - The role inside the JWT is **not trusted forever**. `authenticate` reloads the user, so promoting a customer to admin or demoting them takes effect on their very next request, even with an old access token. This is tested.
@@ -650,7 +651,7 @@ Each concept is explained first in plain language, then at interview depth.
 
 - **Image:** read-only template made of layers (base OS userland, Node runtime, `node_modules`, app code). **Container:** a running instance of an image with a writable layer.
 - Our Dockerfile installs production dependencies first, copies `src`/`scripts`, runs as the non-root `node` user, exposes 4000, and defines a `HEALTHCHECK` using Node's built-in `fetch`.
-- Build context excludes `.env`, `node_modules`, tests, and docs via `.dockerignore` — faster builds and no secrets copied into the image.
+- Build context excludes `backend/.env`, `node_modules`, tests, and docs via `.dockerignore` — faster builds and no secrets copied into the image.
 - Layer caching: `COPY package*.json` + `npm ci` runs before `COPY src`, so code changes do not reinstall dependencies.
 - We did not add a multi-stage build because this JavaScript API has no compile step; there is nothing to compile and discard. A multi-stage build would make sense with TypeScript or a frontend `vite build`. We could still use `npm ci --omit=dev` in a builder stage and copy only production artifacts; for Day 1, single-stage keeps the Dockerfile readable.
 
@@ -660,11 +661,11 @@ Each concept is explained first in plain language, then at interview depth.
 
 **In depth:**
 - Compose creates a user-defined bridge network, `livetrack_net`. Docker's embedded DNS lets the API resolve `mongo` and `redis` to their container IPs.
-- Inside the API container, `MONGO_URI` is `mongodb://mongo:27017/livetrack`. On the host, local development `.env` uses `mongodb://127.0.0.1:27017/livetrack`. Same code, different config.
+- Inside the API container, `MONGO_URI` is `mongodb://mongo:27017/livetrack`. On the host, local development `backend/.env` uses `mongodb://127.0.0.1:27017/livetrack`. Same code, different config.
 - **`ports` vs internal network:** `api` publishes `${PORT:-4000}:4000` (host port → container port). `mongo` and `redis` publish nothing. That is deliberate: databases should not be publicly exposed, and not publishing 27017 avoids a conflict with the MongoDB service already running on this machine.
 - **Volumes:** `mongo_data` mounts at `/data/db`, `redis_data` at `/data`. Containers can be recreated without losing data. `docker compose down` keeps volumes; `docker compose down -v` deletes them.
 - **`depends_on` with `condition: service_healthy`:** the API starts only after MongoDB and Redis health checks pass. A plain `depends_on` only waits for container start, not readiness. Health checks: `mongosh --eval "db.adminCommand('ping').ok"` and `redis-cli ping`. The API image has its own `HEALTHCHECK` calling `/api/v1/health`.
-- Compose reads `.env` for `${VAR}` interpolation. It does not automatically inject all `.env` entries into the container; the `api` service lists them explicitly. `MONGO_URI` is hard-overridden to the service name.
+- Compose reads `backend/.env` for `${VAR}` interpolation. It does not automatically inject all `backend/.env` entries into the container; the `api` service lists them explicitly. `MONGO_URI` is hard-overridden to the service name.
 - **Compose is not production orchestration:** single MongoDB node, dev secrets, no auth/TLS. Production would use managed MongoDB/Redis or a replica set, a reverse proxy for TLS, a secrets manager, and an orchestrator (ECS/Kubernetes) or at least hardened Compose behind a proxy.
 
 ---
@@ -790,8 +791,8 @@ When sockets arrive, the client presents the access token during the Socket.io h
 - [x] `docker compose exec api npm run seed:admin` works
 - [x] Register/login/refresh/me/logout work against the Dockerized API
 - [x] Customer/driver get 403 on `/api/v1/admin/users`; admin gets 200
-- [x] `.env` is not tracked by Git
-- [x] `INTERVIEW_GUIDE.md` includes Day 1 concepts, Q&A, trade-offs, scaling, and diagrams
+- [x] `backend/.env` is not tracked by Git
+- [x] `docs/INTERVIEW_GUIDE.md` includes Day 1 concepts, Q&A, trade-offs, scaling, and diagrams
 
 **Day 1 complete.** Day 2 (order model and state machine) is implemented in the section below. The next unstarted milestone is Day 3 — Live GPS tracking and Socket.io.
 
@@ -802,7 +803,7 @@ When sockets arrive, the client presents the access token during the Socket.io h
 ### 1. What was built
 
 - `Order` model with a strict lifecycle: `pending → assigned → picked_up → in_transit → delivered`, plus `cancelled` before pickup.
-- Explicit state machine in `src/constants/orderStatus.js`:
+- Explicit state machine in `backend/src/constants/orderStatus.js`:
   - `ORDER_STATUS` enum values used by Zod, Mongoose, and the service.
   - `ORDER_TRANSITIONS` — the only legal one-step transitions.
   - `ORDER_TRANSITION_ROLES` — which role may perform each transition.
@@ -820,7 +821,7 @@ When sockets arrive, the client presents the access token during the Socket.io h
 ### 2. Project structure additions
 
 ```text
-src/
+backend/src/
 ├── constants/
 │   └── orderStatus.js        # statuses, transition map, role matrix
 ├── controllers/
@@ -833,11 +834,11 @@ src/
 │   └── order.service.js      # state machine + ownership + atomic updates
 └── validators/
     └── order.validator.js
-tests/
+backend/tests/
 └── orders.test.js
 ```
 
-`src/routes/index.js` mounts the new router at `/api/v1/orders`.
+`backend/src/routes/index.js` mounts the new router at `/api/v1/orders`.
 
 ### 3. Order state machine
 
@@ -1101,7 +1102,7 @@ Tests:       35 passed, 35 total
 
 That was the Day 2 result. After Day 3 the full suite is **5 suites / 42 tests**; see section 7 of Day 3 below.
 
-The 11 new tests in `tests/orders.test.js` cover:
+The 11 new tests in `backend/tests/orders.test.js` cover:
 
 - **Creation** — pending status, order-number format and uniqueness, populated customer without `passwordHash`, initial history entry, persistence; unauthenticated/non-customer rejection; invalid coordinates, missing sections, bad phone, negative weight, unknown fields.
 - **Listing** — customer/driver/admin scoping, status filtering, pagination metadata, newest-first ordering, rejected unknown status and query parameters.
@@ -1143,7 +1144,7 @@ $driverId = $driver.data.user.id
 # 2. Login as the seeded admin
 $admin = Invoke-RestMethod -Method Post -Uri "$base/auth/login" `
   -ContentType 'application/json' `
-  -Body (@{ email = 'admin@livetrack.dev'; password = 'Admin@12345' } | ConvertTo-Json)
+  -Body (@{ email = 'admin@yourapp.dev'; password = 'Admin@12345' } | ConvertTo-Json)
 $adminHeaders = @{ Authorization = "Bearer $($admin.data.accessToken)" }
 
 # 3. Customer creates an order
@@ -1440,7 +1441,7 @@ You should see one document per order with embedded history, a null driver until
 - [x] Zod validation for every new request shape
 - [x] 11 new integration tests; full suite **4 suites / 35 tests passing**
 - [x] Race tests for concurrent assignment and concurrent transitions
-- [x] `INTERVIEW_GUIDE.md` Day 2 section: API, diagrams, concepts, Q&A, trade-offs, scaling
+- [x] `docs/INTERVIEW_GUIDE.md` Day 2 section: API, diagrams, concepts, Q&A, trade-offs, scaling
 
 **Day 2 complete.** Day 3 (live GPS tracking with Socket.IO) and Day 4 (Redis integration, rate limiting, caching, and notifications) are implemented in the sections below. The next unstarted milestone is Day 5 — frontend apps, maps, CI/CD, and deployment.
 
@@ -1450,7 +1451,7 @@ You should see one document per order with embedded history, a null driver until
 
 ### 1. What was built
 
-- **Socket.IO server** attached to the same HTTP server/port as Express in `src/realtime/socket.js`.
+- **Socket.IO server** attached to the same HTTP server/port as Express in `backend/src/realtime/socket.js`.
 - **Handshake authentication** mirroring HTTP `authenticate`:
   - accepts `auth: { token }` or `Authorization: Bearer <token>` on the handshake;
   - verifies the access JWT (signature, expiry, issuer, audience, `type: "access"`);
@@ -1481,7 +1482,7 @@ You should see one document per order with embedded history, a null driver until
 ### 2. Project structure additions
 
 ```text
-src/
+backend/src/
 ├── events/
 │   └── orderEvents.js          # process-local domain event bus
 ├── models/
@@ -1498,11 +1499,11 @@ src/
 │   └── location.validator.js
 └── utils/
     └── ids.js                  # idOf()/sameId() shared across services
-tests/
+backend/tests/
 └── realtime.test.js
 ```
 
-`src/server.js` now creates the HTTP server, attaches Socket.IO, and closes both during graceful shutdown. `src/utils/ids.js` was extracted from the Day 2 order service and reused by the location service and socket layer.
+`backend/src/server.js` now creates the HTTP server, attaches Socket.IO, and closes both during graceful shutdown. `backend/src/utils/ids.js` was extracted from the Day 2 order service and reused by the location service and socket layer.
 
 ### 3. Realtime architecture
 
@@ -1803,7 +1804,7 @@ Test Suites: 5 passed, 5 total
 Tests:       42 passed, 42 total
 ```
 
-What `tests/realtime.test.js` covers (7 tests):
+What `backend/tests/realtime.test.js` covers (7 tests):
 
 - **Socket auth** — missing token, invalid token, expired token, token for a deleted user; valid token via `auth.token` and via `Authorization` handshake header.
 - **Room subscription authorization** — owner customer and admin allowed; other customer and unassigned driver get `ORDER_ACCESS_DENIED`; assigned driver allowed after assignment; invalid/unknown payloads rejected; unsubscribe works.
@@ -1834,7 +1835,7 @@ $driverToken = $driver.data.accessToken
 $driverId = $driver.data.user.id
 
 $admin = Invoke-RestMethod -Method Post -Uri "$base/auth/login" -ContentType 'application/json' -Body (@{
-  email = 'admin@livetrack.dev'; password = 'Admin@12345'
+  email = 'admin@yourapp.dev'; password = 'Admin@12345'
 } | ConvertTo-Json)
 $adminToken = $admin.data.accessToken
 
@@ -1960,7 +1961,7 @@ You should see GeoJSON points with `coordinates: [lng, lat]` (longitude first), 
 **Simply:** Services don't know Socket.IO exists. After a successful database write, they emit an internal event ("order updated"). A listener in the realtime layer turns that into Socket.IO broadcasts.
 
 **In depth:**
-- `src/events/orderEvents.js` exports a Node `EventEmitter` and two event names: `order.updated` and `order.location`.
+- `backend/src/events/orderEvents.js` exports a Node `EventEmitter` and two event names: `order.updated` and `order.location`.
 - `order.service` emits after `create`, `assign`, `updateOrderStatus`, and `cancel` succeed, including the populated order. `location.service` emits after persisting a ping and snapshot.
 - `initSocketServer` registers listeners that compute target rooms and emit to clients; `closeSocketServer` removes those listeners so tests and shutdown do not leak them.
 - **Benefits:** REST controllers stay thin; services remain reusable and testable without sockets; adding another consumer (audit log, push notification, metrics) later is just another listener.
@@ -2126,10 +2127,10 @@ You should see GeoJSON points with `coordinates: [lng, lat]` (longitude first), 
 - [x] `order:location` broadcasts to order/customer/driver/admin rooms
 - [x] REST latest location, history, and admin driver-locations live map
 - [x] Strict validation and consistent error codes for new payloads
-- [x] `LOCATION_RETENTION_DAYS` added to env schema, `.env.example`, and Compose
+- [x] `LOCATION_RETENTION_DAYS` added to env schema, `backend/.env.example`, and Compose
 - [x] 7 new realtime/tracking tests; full suite **5 suites / 42 tests passing**
 - [x] Live smoke test: real server, Socket.IO handshake, subscribe, broadcast, REST read
-- [x] `INTERVIEW_GUIDE.md` Day 3 section: architecture, protocol, API, concepts, Q&A, trade-offs, scaling
+- [x] `docs/INTERVIEW_GUIDE.md` Day 3 section: architecture, protocol, API, concepts, Q&A, trade-offs, scaling
 
 **Day 3 complete.** Day 4 (Redis integration, rate limiting, caching, and notifications) is implemented in the section below. The next unstarted milestone is Day 5 — frontend apps, maps, CI/CD, and deployment.
 
@@ -2139,24 +2140,24 @@ You should see GeoJSON points with `coordinates: [lng, lat]` (longitude first), 
 
 ### 1. What was built
 
-- **Optional Redis connection** (`src/config/redis.js`):
+- **Optional Redis connection** (`backend/src/config/redis.js`):
   - `REDIS_URL` enables Redis; `REDIS_REQUIRED=false` (default) lets the API start with in-memory fallbacks if Redis is down, while `REDIS_REQUIRED=true` fails startup instead.
   - Short startup connect timeout (`REDIS_CONNECT_TIMEOUT_MS`) avoids hanging when Redis is unreachable.
   - `GET /api/v1/health` now reports `redis: "disabled" | "connecting" | "ready" | "unavailable" | ...`.
   - Graceful shutdown closes the primary client after the HTTP/Socket.IO servers.
 - **Socket.IO Redis adapter**:
-  - `@socket.io/redis-adapter` is attached in `src/realtime/socket.js` using two duplicated clients (pub/sub) connected to the shared Redis server.
+  - `@socket.io/redis-adapter` is attached in `backend/src/realtime/socket.js` using two duplicated clients (pub/sub) connected to the shared Redis server.
   - Room broadcasts (`order:updated`, `order:location`, `notification:new`) now cross API instance boundaries through Redis Pub/Sub.
   - `initSocketServer` is async and cleans up adapter clients in `closeSocketServer`.
   - Domain events stay process-local by design: the instance handling a write creates notifications once, then its adapter forwards the resulting room broadcasts to every instance.
 - **Rate limiting**:
-  - Shared fixed-window counter store in `src/services/rateLimit.service.js`: Redis uses one atomic Lua script (`INCR` + first-hit `PEXPIRE` + `PTTL`); in-memory `Map` fallback has the same contract.
-  - `src/middleware/rateLimit.middleware.js` emits standard `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` headers and `Retry-After` on rejection.
+  - Shared fixed-window counter store in `backend/src/services/rateLimit.service.js`: Redis uses one atomic Lua script (`INCR` + first-hit `PEXPIRE` + `PTTL`); in-memory `Map` fallback has the same contract.
+  - `backend/src/middleware/rateLimit.middleware.js` emits standard `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` headers and `Retry-After` on rejection.
   - Auth limiter (`AUTH_RATE_LIMIT_WINDOW_SECONDS=60`, `AUTH_RATE_LIMIT_MAX=20`): `/auth/register`, `/auth/login`, `/auth/refresh`, keyed by client IP.
   - Location limiter (`LOCATION_RATE_LIMIT_WINDOW_SECONDS=60`, `LOCATION_RATE_LIMIT_MAX=120`): keyed by driver id and shared by `POST /orders/:orderId/location` and the socket `location:update` handler, so alternating transports cannot double the budget.
   - Rejections use the standard error shape with HTTP `429` and code `TOO_MANY_REQUESTS`.
   - `TRUST_PROXY=true` enables Express `trust proxy` so rate limiting keys on the real client IP behind a trusted reverse proxy.
-- **Cache-aside layer** (`src/services/cache.service.js`):
+- **Cache-aside layer** (`backend/src/services/cache.service.js`):
   - JSON get/set/delete/prefix-delete with Redis `EX` TTLs and an in-memory fallback; keys are namespaced `livetrack:<NODE_ENV>:cache:*`.
   - Order detail cache (`ORDER_CACHE_TTL_SECONDS=30`): `GET /orders/:orderId` and internal reads share the payload cache, but authorization is always re-checked against the cached payload for the requesting user.
   - Cache invalidation is explicit and awaited after writes: assign/status/cancel delete `order:detail:<orderId>`.
@@ -2165,13 +2166,13 @@ You should see GeoJSON points with `coordinates: [lng, lat]` (longitude first), 
 - **Persistent in-app notifications**:
   - `Notification` model with `user`, `type` (`order_assigned`, `order_status_changed`, `order_cancelled`), `title`, `message`, `data { orderId, orderNumber, status }`, `readAt`, timestamps.
   - Indexes for inbox listing and unread counts; TTL index on `createdAt` removes notifications after `NOTIFICATION_RETENTION_DAYS=30`.
-  - `src/services/notification.service.js` subscribes to order lifecycle events in `app.js` and creates notifications for the customer and/or assigned driver, excluding the actor who performed the action.
+  - `backend/src/services/notification.service.js` subscribes to order lifecycle events in `app.js` and creates notifications for the customer and/or assigned driver, excluding the actor who performed the action.
   - After insert, notifications are broadcast as `notification:new` to the recipient's `user:<id>` room (through the Redis adapter when enabled).
   - REST endpoints:
     - `GET /api/v1/notifications?unread=true|false&page=&limit=` — newest first, `meta` includes `total`, `totalPages`, `unreadCount`.
     - `PATCH /api/v1/notifications/:notificationId/read` — ownership-checked, idempotent.
     - `PATCH /api/v1/notifications/read-all` — marks all unread notifications for the user.
-- **Live Redis verification script** (`scripts/verifyRedis.js`, `npm run verify:redis`) boots two API processes against the same MongoDB and Redis and verifies cross-instance notification/location delivery, shared cache invalidation, and shared location rate-limit counters. It requires a running Redis/MongoDB and a database name ending in `_verify`.
+- **Live Redis verification script** (`backend/scripts/verifyRedis.js`, `npm run verify:redis`) boots two API processes against the same MongoDB and Redis and verifies cross-instance notification/location delivery, shared cache invalidation, and shared location rate-limit counters. It requires a running Redis/MongoDB and a database name ending in `_verify`.
 - **Tests:** 8 new tests (3 rate limiting, 2 notification REST, 2 cache-aside, 1 socket notification push), full suite **8 suites / 50 tests passing** with MongoDB only (Redis fallback paths).
 
 ### 2. New/changed environment variables
@@ -2366,11 +2367,11 @@ flowchart LR
 - [x] `Notification` model with TTL + inbox/unread indexes
 - [x] Notification creation from order lifecycle events with actor exclusion
 - [x] `notification:new` socket event and REST list/read/read-all endpoints
-- [x] `REDIS_URL`, `REDIS_REQUIRED`, rate-limit/cache/TTL/proxy env vars in `.env.example`, Compose, and env schema
+- [x] `REDIS_URL`, `REDIS_REQUIRED`, rate-limit/cache/TTL/proxy env vars in `backend/.env.example`, Compose, and env schema
 - [x] Health endpoint reports Redis status; `TRUST_PROXY` configures Express trust proxy
 - [x] 8 new tests; full suite **8 suites / 50 tests passing**
 - [x] Live two-instance Redis verification (`npm run verify:redis`) passed against Redis 7.4
-- [x] `INTERVIEW_GUIDE.md` Day 4 section: API, diagrams, concepts, Q&A, trade-offs, failure modes
+- [x] `docs/INTERVIEW_GUIDE.md` Day 4 section: API, diagrams, concepts, Q&A, trade-offs, failure modes
 
 **Day 4 complete.** Day 5 builds the two web apps, maps, tests, CI/CD, and deployment artifacts on top of this API.
 
@@ -2432,9 +2433,9 @@ flowchart LR
 - `frontend/Dockerfile` is a multi-stage build (`node:24-alpine` → `nginx:1.27-alpine`) parameterised by `APP=customer|driver` and build-time `VITE_*` URLs. Nginx serves hashed assets with long cache, falls back to `index.html` for SPA routes, and exposes `/healthz`.
 - `frontend/nginx.conf` adds gzip, cache headers, `X-Content-Type-Options`, and `Referrer-Policy`.
 - `docker-compose.yml` adds `customer-web` (`5173:80`) and `driver-web` (`5174:80`), both depending on a healthy `api`.
-- Root `.dockerignore` excludes `frontend/` from the API build context; `frontend/.dockerignore` excludes `node_modules`/`dist`.
+- `backend/.dockerignore` excludes tests/docs/env files from the API build context; `frontend/.dockerignore` excludes `node_modules`/`dist`.
 - `.github/workflows/ci.yml`:
-  - `api`: MongoDB 8 + Redis 7.4 service containers, `npm ci`, port readiness wait, `npm test`, `npm run verify:redis`.
+  - `api`: runs from `backend/`; MongoDB 8 + Redis 7.4 service containers, `npm ci`, port readiness wait, `npm test`, `npm run check:providers`, `npm run verify:redis`.
   - `frontend`: `npm ci`, `npm test`, `npm run build`.
   - `docker`: Buildx builds the API, customer, and driver images without pushing.
   - Concurrency cancels superseded runs; permissions are read-only.
@@ -2463,13 +2464,13 @@ frontend/
 ├── vite.customer.config.js        # root frontend/customer, port 5173, outDir dist/customer
 ├── vite.driver.config.js          # root frontend/driver, port 5174, outDir dist/driver
 ├── vitest.config.js
-├── .env.example
+├── backend/.env.example
 ├── .dockerignore
 ├── Dockerfile                     # multi-stage, APP=customer|driver build arg
 ├── nginx.conf
 ├── customer/
 │   ├── index.html
-│   └── src/
+│   └── backend/src/
 │       ├── main.jsx
 │       ├── App.jsx
 │       └── pages/
@@ -2478,13 +2479,13 @@ frontend/
 │           └── OrderDetailPage.jsx
 ├── driver/
 │   ├── index.html
-│   └── src/
+│   └── backend/src/
 │       ├── main.jsx
 │       ├── App.jsx
 │       └── pages/
 │           ├── OrdersPage.jsx
 │           └── OrderDetailPage.jsx
-└── src/shared/
+└── backend/src/shared/
     ├── api.js                     # fetch wrapper, in-memory token, single-flight refresh
     ├── api.test.js
     ├── auth.jsx                   # AuthProvider/useAuth, restore, login/register/logout, socket
@@ -2522,7 +2523,7 @@ npm run dev:customer        # http://localhost:5173
 npm run dev:driver          # http://localhost:5174
 ```
 
-Copy `.env.example` to `.env` if needed. The API's default `CORS_ORIGINS` already allows `http://localhost:5173` and `http://localhost:5174`. Frontend dev env lives in `frontend/.env` or `frontend/.env.local` (git-ignored) with:
+Copy `backend/.env.example` to `backend/.env` if needed. The API's default `CORS_ORIGINS` already allows `http://localhost:5173` and `http://localhost:5174`. `VITE_APP_NAME` (default `YOURAPP`) controls the UI name. Frontend dev env lives in `frontend/.env` or `frontend/.env.local` (git-ignored) with:
 
 ```dotenv
 VITE_API_URL=http://localhost:4000
@@ -2562,7 +2563,7 @@ docker compose up -d --build
 docker compose exec api npm run seed:admin
 ```
 
-- Compose builds the frontend images with default build args `VITE_API_URL=http://localhost:4000` and the cross-links `http://localhost:5174` / `http://localhost:5173`. In `.env`, override `VITE_API_URL`, `VITE_DRIVER_APP_URL` (customer app's link to the driver app), `VITE_CUSTOMER_APP_URL` (driver app's link to the customer app), `CUSTOMER_WEB_PORT`, or `DRIVER_WEB_PORT`, then rebuild the web services after changing any `VITE_*` value because Vite bakes them into the bundle. When building an app directly with Vite, these become its `VITE_OTHER_APP_URL`.
+- Compose builds the frontend images with default build args `VITE_API_URL=http://localhost:4000` and the cross-links `http://localhost:5174` / `http://localhost:5173`. In `backend/.env`, override `VITE_API_URL`, `VITE_DRIVER_APP_URL` (customer app's link to the driver app), `VITE_CUSTOMER_APP_URL` (driver app's link to the customer app), `CUSTOMER_WEB_PORT`, or `DRIVER_WEB_PORT`, then rebuild the web services after changing any `VITE_*` value because Vite bakes them into the bundle. When building an app directly with Vite, these become its `VITE_OTHER_APP_URL`.
 - Both web containers must be able to reach the API from the **browser**, not just inside the Compose network. `http://localhost:4000` works locally; use your public HTTPS API URL in production.
 - To switch between customer and driver accounts on localhost, sign out first. Cookies are host-scoped (port-agnostic), so both ports share the API refresh cookie; otherwise the other app shows the role-mismatch screen.
 
@@ -2570,7 +2571,7 @@ docker compose exec api npm run seed:admin
 
 1. Open `http://localhost:5173`, create a `customer` account, and create an order (add pickup/dropoff coordinates to see both map markers).
 2. Open `http://localhost:5174`, sign out if the shared cookie shows the wrong-role screen, then create a `driver` account.
-3. Create/seed an admin (`npm run seed:admin` or `docker compose exec api npm run seed:admin`).
+3. Create/seed an admin (`npm run seed:admin` from the repo root, or `docker compose --env-file backend/.env exec api npm run seed:admin`).
 4. Log in as admin via `POST /api/v1/auth/login`, get the driver's user id (from the driver registration response or admin users endpoint), and assign the order with `PATCH /api/v1/orders/:orderId/assign` and body `{ "driverId": "<driver id>" }`.
 5. The driver dashboard should show the order and an unread notification immediately. Open the job, click **Start sharing location** (allow browser location), then progress **Confirm pickup → Start transit → Mark delivered**.
 6. In the customer tab, watch the map marker move, status and timeline update live, and notifications accumulate; open the bell and mark all read. Create another order and cancel it from the detail page to test cancellation.
@@ -2579,10 +2580,10 @@ docker compose exec api npm run seed:admin
 
 The repository is deployment-ready, and the images/pipeline are verified locally in build form; an actual cloud rollout was not executed because no hosting credentials or domains were provided. The intended rollout is:
 
-1. **API + data services:** deploy the root `Dockerfile` to any container host (or run it on a VPS behind a TLS reverse proxy). Point `MONGO_URI` at managed MongoDB and `REDIS_URL` at managed Redis (set `REDIS_REQUIRED=true` if Redis availability is mandatory). Set a strong `JWT_ACCESS_SECRET`, production `CORS_ORIGINS` (the exact customer/driver origins), `COOKIE_SECURE=true`, `TRUST_PROXY=true` behind the proxy, and admin seed env vars. Health check: `GET /api/v1/health`.
+1. **API + data services:** deploy `backend/Dockerfile` to any container host (or run it on a VPS behind a TLS reverse proxy). Point `MONGO_URI` at managed MongoDB and `REDIS_URL` at managed Redis (set `REDIS_REQUIRED=true` if Redis availability is mandatory). Set a strong `JWT_ACCESS_SECRET`, production `CORS_ORIGINS` (the exact customer/driver origins), `COOKIE_SECURE=true`, `TRUST_PROXY=true` behind the proxy, and admin seed env vars. Health check: `GET /api/v1/health`.
 2. **Web apps:** pull/build the `livetrack-customer` and `livetrack-driver` images (or publish `frontend/dist/customer` and `frontend/dist/driver` to your static host/CDN). Build with the public HTTPS API URL in `VITE_API_URL` and the public cross-links in `VITE_DRIVER_APP_URL` / `VITE_CUSTOMER_APP_URL` (each image receives its own `VITE_OTHER_APP_URL` build arg), then terminate TLS in front of Nginx or the CDN. Keep SPA rewrite rules (`try_files ... /index.html`) and the `/healthz` check.
 3. **Cookies across hosts:** the refresh cookie is host-only and `SameSite=Lax` by default, which works when the apps and API are on subdomains of the same registrable site (for example `app.example.com`, `driver.example.com`, `api.example.com`) or when the API proxies under the same site. If the API is on a truly different registrable domain, set `COOKIE_SAME_SITE=none` with `COOKIE_SECURE=true` and review CORS/CSRF controls.
-4. **Images via CD:** pushing a `v*` tag (or manually running the publish workflow) pushes immutable SHA/tag images plus `latest` from the default branch to GHCR; deploy by pulling those tags. Set repository variables `VITE_API_URL`, `VITE_DRIVER_APP_URL`, and `VITE_CUSTOMER_APP_URL` before running the workflow if not using the localhost defaults.
+4. **Images via CD:** pushing a `v*` tag (or manually running the publish workflow) pushes immutable SHA/tag images plus `latest` from the default branch to GHCR; deploy by pulling those tags. Set repository variables `VITE_APP_NAME`, `VITE_API_URL`, `VITE_DRIVER_APP_URL`, and `VITE_CUSTOMER_APP_URL` before running the workflow if not using the localhost defaults.
 
 ### 4. Architecture and flows
 
@@ -2681,7 +2682,7 @@ sequenceDiagram
 
 #### 5.6 CI/CD for a full-stack repo (simple → depth)
 
-- **Simple:** CI runs on every push/PR: API integration tests against real MongoDB and Redis containers, the live two-instance Redis check, frontend tests/builds, and Docker image builds. CD runs only on version tags or manual dispatch and pushes images to GHCR.
+- **Simple:** CI runs on every push/PR: API integration tests against real MongoDB and Redis containers, the live two-instance Redis check, frontend backend/tests/builds, and Docker image builds. CD runs only on version tags or manual dispatch and pushes images to GHCR.
 - **Depth:** Using real service containers catches adapter/cache behavior that mocks miss, while unit tests still run without Redis locally. Buildx cache scopes keep API/frontend caches separate. The `docker` job validates both Dockerfiles and the `APP=customer|driver` build arguments, which is where build-time `VITE_*` mistakes surface. The publish workflow needs only `GITHUB_TOKEN` with `packages: write`, produces immutable tags plus SHA, and avoids pushing from untrusted pull requests. Actual environment rollout remains an explicit deployment step with secrets and DNS.
 
 ### 6. Interview questions and sample answers (Day 5)
@@ -2786,13 +2787,13 @@ sequenceDiagram
 - [x] Frontend Vitest tests for formatters and API client; **2 files / 9 tests passing**
 - [x] Customer and driver production builds (`dist/customer`, `dist/driver`) verified
 - [x] Multi-stage `frontend/Dockerfile`, Nginx SPA config, `.dockerignore`, Compose `customer-web`/`driver-web` services; `docker compose config` passes
-- [x] GitHub Actions CI: API tests, `verify:redis`, frontend tests/build, Docker image builds
+- [x] GitHub Actions CI: API tests, `verify:redis`, frontend backend/tests/build, Docker image builds
 - [x] GitHub Actions CD: GHCR image publish on `v*` tags/manual dispatch
 - [x] Browser end-to-end smoke test completed (auth, order create, live assignment, notifications, GPS via stubbed browser geolocation, all status transitions, cancellation, deep-link refresh restore)
 - [x] API regression suite still **8 suites / 50 tests passing**
-- [x] `INTERVIEW_GUIDE.md` Day 5 section: structure, commands, deployment notes, diagrams, concepts, Q&A, trade-offs, failure modes, checklist
+- [x] `docs/INTERVIEW_GUIDE.md` Day 5 section: structure, commands, deployment notes, diagrams, concepts, Q&A, trade-offs, failure modes, checklist
 
-**Day 5 complete.** All five days of the LiveTrack build are implemented and documented.
+**Day 5 complete.** All five days of the YOURAPP build are implemented and documented.
 
 ---
 
@@ -2928,7 +2929,7 @@ Delivery/
 │   ├── vm-setup.sh                # Ubuntu/Debian Docker + UFW bootstrap
 │   └── backup.sh                  # compressed mongodump + retention
 ├── .gitignore                     # allows .env.production.example; ignores backup archives
-└── INTERVIEW_GUIDE.md             # this Day 6 section
+└── docs/INTERVIEW_GUIDE.md             # this Day 6 section
 ```
 
 ### 5. How to validate locally (no cloud account needed)
@@ -3131,3 +3132,293 @@ There are two independent firewall layers: the cloud provider's security group/n
 - [ ] Actual cloud rollout on a real VM with real DNS, Let's Encrypt issuance, GHCR hosted images, and GitHub Environment secrets — requires operator-provided infrastructure/credentials and is documented step-by-step in `deploy/README.md`
 
 **Day 6 deployment artifacts are complete and locally verified.** The live cloud rollout is the remaining operator step because this workspace has no cloud target, domain, or deployment credentials.
+
+---
+
+## Phase 0 — Monorepo Restructure, Provider Framework, Branding, and Driver Simulator
+
+> Working name: **YOURAPP** (configurable in one place per side). This phase did not change any customer/driver business rules from Days 1–6; it restructured the repository for the phased Porter-style build and added the foundations every later phase depends on.
+
+### 1. What was built
+
+**Repository restructure**
+
+- Moved the API into `backend/` with `git mv` so history is preserved: `src/`, `tests/`, `scripts/`, `package.json`, `package-lock.json`, `jest.config.js`, `Dockerfile`, `.env.example`, `.dockerignore`; local ignored `.env` and `node_modules/` were moved to `backend/` too. No shared root `node_modules`.
+- Kept `frontend/` and `deploy/` directories; moved the root `INTERVIEW_GUIDE.md` into `docs/INTERVIEW_GUIDE.md` and added `docs/README.md` (project README/quick start) and `docs/PROVIDERS.md` (provider/env/credential table).
+- Added a thin root `package.json` with convenience scripts only (`npm --prefix backend ...` / `npm --prefix frontend ...`). Root aliases (`dev`, `start`, `test`, `test:watch`) preserve familiar commands while `dev:backend`, `test:backend`, `check:providers`, `simulate:drivers`, `dev:customer`, `dev:driver`, `build:frontend`, `test:frontend` are explicit.
+- Backend `.env` loading in `backend/src/config/env.js` now resolves `backend/.env` relative to the file, so starting from the repo root or `backend/` behaves identically; existing process env variables still win (tests, Docker, CI).
+- Fixed the backend Dockerfile runtime image tag (`node:24-alpine`; the previous `node:24-alpine-slim` tag does not exist) and copied `package.json` into the runtime stage so `npm run check:providers` and `npm run seed:admin` work inside the container while keeping the multi-stage build and non-root `node` user. Compose build contexts now point to `./backend`; CI/CD use `context: ./backend` and `cache-dependency-path: backend/package-lock.json`.
+
+**Provider framework** (`backend/src/providers/**`, `backend/src/services/externalHttp.service.js`)
+
+- `definitions.js` is a side-effect-free catalog of seven provider domains: `payment`, `sms`, `routing`, `geocoder`, `email`, `storage`, `push`. Each choice records `mode` (`mock`, `local`, or `live`), label, description, required env vars, and docs URL.
+- `index.js` builds the active provider set from env, injects provider adapters (`getProvider(domain)` / `getProviders()`), exposes summaries, logs active providers at startup (`logActiveProviders()`), and runs `checkProviders()` with per-provider timeout handling.
+- Mock/local adapters return immediately with no network call. Real adapters perform harmless live pings: Razorpay API read, Twilio account read, MSG91 balance read, OSRM demo route request, Nominatim search with custom `User-Agent` and max 1 req/sec spacing, SMTP TCP connect, S3-compatible SigV4 `HEAD` bucket, and local VAPID key-pair validation (no external account).
+- `env.js` generates provider selector fields from the catalog, validates enums with Zod, and uses `superRefine` + `findMissingProviderCredentials()` to fail fast **only** when a real provider is selected without its required variables. The error names the exact missing variable and selector, e.g. `RAZORPAY_KEY_ID is required when PAYMENT_PROVIDER=razorpay`. Default mock/local providers never require credentials.
+- `backend/scripts/checkProviders.js` (`npm run check:providers`) prints active selections with `mock`/`local`/`live` mode, performs live pings, exits `1` on missing credentials or failed ping.
+- `backend/src/services/externalHttp.service.js` is the single wrapper for every external HTTP call: `AbortController` timeouts, bounded retries with exponential backoff on network/429/5xx (with `Retry-After` support), per-host minimum-interval rate limiting, optional in-memory TTL caching, and an optional fallback callback. `ExternalServiceError` gives providers consistent errors.
+- Provider env variables (`PAYMENT_PROVIDER`, `SMS_PROVIDER`, `ROUTING_PROVIDER`, `GEOCODER_PROVIDER`, `EMAIL_PROVIDER`, `STORAGE_PROVIDER`, `PUSH_PROVIDER`, all base-URL/credential fields, plus `APP_NAME`) were added to `backend/src/config/env.js`, `backend/.env.example`, root `docker-compose.yml`, `deploy/docker-compose.prod.yml`, and `deploy/.env.production.example`.
+
+**Branding**
+
+- Backend: `APP_NAME` (default `YOURAPP`) is validated in `env.js` and exposed through `backend/src/config/branding.js` (`branding.appName`, `branding.adminDefaultName`). Startup logs and `seedAdmin` defaults use it instead of hard-coded product names. JWT defaults moved to neutral `yourapp-api` / `yourapp-clients`.
+- Frontend: `VITE_APP_NAME` (fallback `YOURAPP` in `frontend/src/shared/branding.js`) is injected into UI copy via `frontend/src/shared/config.js`; `frontend/src/shared/theme.js` is the single theme file for logo mark (`logoText`) and colors (applied as CSS custom properties by `applyTheme()` in both app entry points). `frontend/vite.branding.js` replaces `%APP_NAME%` in both `index.html` files at dev/build time, so titles/meta descriptions have no hard-coded brand. No hard-coded `LT`/LiveTrack strings remain in UI components. `frontend/.env.example`, `frontend/Dockerfile` (build arg/ENV), root Compose, CI, and CD include `VITE_APP_NAME`; deploy README documents the GitHub variable.
+- Technical identifiers such as persisted DB names (`livetrack`), MongoDB/Redis data volume/network names, GHCR image/repository names, refresh cookie name, order-number prefix `LT`, and Redis key namespace are intentionally left stable for Day 1–6 compatibility; the display/product name is configurable through the branding sources above.
+
+**Driver simulator** (`backend/scripts/simulateDrivers.js`, `npm run simulate:drivers`)
+
+- Uses the public API only: registers/logs in demo drivers (`driver1@yourapp.dev`, `driver2@yourapp.dev` / `Driver@12345` by default, overridable), marks them online (Phase 2 wires the real availability endpoint; Phase 0 logs the online state), optionally logs in as admin and assigns pending orders round-robin (`--auto-assign`), then polls driver orders and posts location updates along assigned routes.
+- Pure geo helpers live in `backend/src/utils/geo.js` (`haversineMeters`, `bearingDegrees`, `interpolateCoordinates`, `advanceAlongRoute`) and are unit-tested; Phase 1 will swap straight-line movement for the selected routing provider's geometry. Supports `--once`, `--ticks=N`, `--interval-ms=N`, `--speed-kph=N`, `--auto-assign`, `--help`, and `SIMULATE_*` env overrides.
+- `docs/README.md` documents Chrome DevTools → **More tools → Sensors → Location** for faking browser GPS in the driver app when a real phone is not available.
+
+**Tests and validation**
+
+- Added `backend/tests/providers.test.js` (8 tests): branding source, default mock/local catalog, provider pings, missing-credential detection for real selections, clear error from `buildProviders`, `check:providers` CLI fail-fast naming `RAZORPAY_KEY_ID`, CLI success output, and simulator geo helpers. Existing 8 suites/50 tests remain unchanged and passing.
+- Added `frontend/src/shared/theme.test.js` (4 tests): `YOURAPP` fallback, logo mark/palette, CSS variable application, and Vite `%APP_NAME%` HTML injection. Existing 2 files/9 tests remain passing.
+- Updated `tests/setupEnv.js` to pin `APP_NAME=YOURAPP` and all provider selectors to mock/local so tests never make network calls or depend on a developer's real provider choices.
+
+### 2. Project structure (Phase 0 changes)
+
+```text
+Delivery/
+├── backend/
+│   ├── src/
+│   │   ├── config/
+│   │   │   ├── env.js             # + APP_NAME, provider schema, fail-fast credentials
+│   │   │   └── branding.js        # NEW backend branding source
+│   │   ├── providers/             # NEW catalog, registry, mock/local/live adapters
+│   │   │   ├── definitions.js
+│   │   │   ├── index.js
+│   │   │   └── adapters/{payment,sms,routing,geocoder,email,storage,push}.providers.js
+│   │   ├── services/externalHttp.service.js  # NEW timeout/retry/cache/rate-limit/fallback
+│   │   └── utils/geo.js           # NEW haversine/interpolation helpers
+│   ├── scripts/
+│   │   ├── checkProviders.js      # NEW npm run check:providers
+│   │   └── simulateDrivers.js     # NEW npm run simulate:drivers
+│   ├── tests/providers.test.js    # NEW 8 tests
+│   ├── Dockerfile                 # Moved; fixed node:24-alpine runtime tag
+│   ├── .env.example               # Moved; + branding/provider/Vite build vars
+│   └── package.json               # Moved; + check:providers, simulate:drivers
+├── frontend/
+│   ├── src/shared/{branding,theme}.js (+ theme.test.js)
+│   ├── vite.branding.js           # NEW %APP_NAME% HTML injection plugin
+│   ├── customer|driver/index.html # %APP_NAME% placeholders
+│   ├── src/shared/components/{AuthPage,Layout}.jsx  # theme/name driven
+│   ├── .env.example               # + VITE_APP_NAME
+│   └── Dockerfile                 # + VITE_APP_NAME build arg
+├── deploy/
+│   ├── docker-compose.prod.yml    # + APP_NAME/provider env passthrough
+│   ├── .env.production.example    # + APP_NAME/provider defaults & comments
+│   └── README.md                  # updated paths + VITE_APP_NAME/provider notes
+├── docs/
+│   ├── README.md                  # NEW project README / quick start
+│   ├── PROVIDERS.md               # NEW provider table + check:providers
+│   └── INTERVIEW_GUIDE.md         # moved from root; + this Phase 0 section
+├── .github/workflows/             # backend working-directory/cache/context updates
+├── docker-compose.yml             # context ./backend + provider/branding env vars
+└── package.json                   # NEW thin root convenience scripts
+```
+
+### 3. How to run and test Phase 0
+
+```powershell
+# From D:\Delivery
+npm --prefix backend install
+npm --prefix frontend install
+Copy-Item backend/.env.example backend/.env
+
+npm run check:providers          # active providers + harmless live pings
+npm run test:backend             # Jest (needs local MongoDB)
+npm run test:frontend            # Vitest
+npm run build:frontend           # dist/customer + dist/driver
+npm run seed:admin               # idempotent first admin
+npm run simulate:drivers -- --help
+
+# Compose validation and local stack
+docker compose config --quiet
+docker compose --env-file backend/.env up -d --build
+docker compose --env-file backend/.env ps
+docker compose --env-file deploy/.env.production.example -f deploy/docker-compose.prod.yml config --quiet
+```
+
+Actual Phase 0 verification in this workspace:
+
+- Backend: `npm run test:backend` → **Test Suites: 9 passed, 9 total; Tests: 58 passed, 58 total** (original 8/50 intact + new 1/8).
+- Frontend: `npm run test:frontend` → **Test Files 3 passed (3); Tests 13 passed (13)** (original 2/9 intact + new 1/4).
+- Providers: `npm run check:providers` → active `payment=mock`, `sms=mock`, `routing=haversine`, `geocoder=local`, `email=mock`, `storage=local`, `push=mock`; **7/7 passed (0 live, 7 mock/local)**.
+- Builds: both Vite production builds completed, with `YOURAPP · Customer` / `YOURAPP · Driver` titles in `dist/*/index.html`; backend/frontend Docker images built, root Compose config and production Compose config with example env both validate, and the dev Compose stack reached healthy status.
+- Live Compose smoke: seeded `admin@yourapp.dev`, ran `check:providers` inside the API container (7/7 passed), created a customer + order through `http://localhost:4000/api/v1`, ran `simulate:drivers --once --auto-assign` (registered `driver1@yourapp.dev` / `driver2@yourapp.dev`, assigned the order to driver1, sent one pickup location ping), and verified `status=assigned` plus latest location/history through the admin API.
+- Optional live Redis verification: `npm run verify:redis` passed all 12 checks with two API instances and a temporary Redis 7.4 container (cross-instance socket broadcast, shared cache invalidation, shared rate limit).
+- Missing-credential fail-fast verified by test: `PAYMENT_PROVIDER=razorpay` with blank keys exits `1` and reports `RAZORPAY_KEY_ID is required when PAYMENT_PROVIDER=razorpay`.
+
+### 4. Provider and branding architecture
+
+```mermaid
+flowchart TD
+  subgraph Clients["Clients"]
+    Customer["Customer SPA<br/>VITE_APP_NAME + theme.js"]
+    Driver["Driver SPA<br/>VITE_APP_NAME + theme.js"]
+    Simulator["simulate:drivers<br/>demo driver REST client"]
+  end
+
+  subgraph API["backend/src (Express API)"]
+    Env["env.js<br/>Zod env schema"]
+    Branding["branding.js<br/>APP_NAME"]
+    Registry["Provider registry<br/>getProvider(domain)"]
+    HTTP["externalHttp.service.js<br/>timeout · retry/backoff · cache · rate limit · fallback"]
+    Services["Domain services<br/>(future phases call selected providers)"]
+  end
+
+  Catalog["providers/definitions.js<br/>7 domains · mock/local/live · requiredEnv"]
+
+  subgraph LocalDefault["Default providers (no credentials)"]
+    Mock["mock adapters<br/>payment/sms/email/push"]
+    Local["local adapters<br/>haversine/geocoder/storage"]
+  end
+
+  subgraph LiveProviders["Live providers (opt-in, fail fast)"]
+    Razorpay["Razorpay"]
+    Twilio["Twilio / MSG91"]
+    OSRM["OSRM / Nominatim"]
+    SMTP["SMTP / S3 / WebPush"]
+  end
+
+  Customer --> Services
+  Driver --> Services
+  Simulator -->|REST auth/orders/location| Services
+  Env --> Registry
+  Catalog --> Env
+  Catalog --> Registry
+  Branding --> Env
+  Registry --> Mock
+  Registry --> Local
+  Registry --> HTTP
+  HTTP --> Razorpay
+  HTTP --> Twilio
+  HTTP --> OSRM
+  HTTP --> SMTP
+  Services --> Branding
+```
+
+### 5. Concepts explained simply, then in depth
+
+#### 5.1 Monorepo boundaries and the thin root package
+
+**Simply:** The repo root is now a map, not a dependency folder. `backend/` owns the API, `frontend/` owns both web apps, `deploy/` owns cloud files, and `docs/` owns documentation. Root `npm run ...` shortcuts just forward to the right folder.
+
+**In depth:** Each package has its own `package.json` and lockfile, so `npm ci` inside `backend/Dockerfile` and in CI only sees backend dependencies; the API image is smaller and reproducible. The root package has no `dependencies`/`devDependencies` and no `node_modules`, which prevents accidental undeclared imports from working locally (a classic monorepo trap). `git mv` preserved file history for moved tracked files. Backend `.env` resolution by file URL rather than `process.cwd()` avoids a subtle bug where starting the API from the repo root would silently load no env file. Compose uses explicit service `environment` entries plus `--env-file backend/.env` for interpolation; `backend/.env` is still the single local secret file.
+
+#### 5.2 Provider framework and dependency inversion
+
+**Simply:** Business code asks "give me the payment provider" instead of writing `if (provider === 'razorpay')` everywhere. The env selects one adapter, and every adapter implements the same interface, so mock and real implementations share the service code path.
+
+**In depth:** `definitions.js` is a pure metadata catalog (no env import) used by both the Zod schema and registry, avoiding circular imports. The registry validates that every selected real provider has its required env variables, instantiates adapters, and returns frozen provider objects. Adapters receive the validated config object instead of reading `process.env` directly, making them easy to unit test with custom configs. The interface starts with `ping()` and expands with domain methods in later phases; services depend on `getProvider(domain)`, never on concrete SDKs. Mock providers exist for every external dependency so local demo and tests exercise the same verification/state/idempotency paths without network calls. Real providers are a one-env-var switch per integration.
+
+#### 5.3 Fail-fast configuration without breaking zero-credential startup
+
+**Simply:** Default mock/local providers work immediately with no keys. Only if you explicitly choose a real provider without its keys does the API refuse to start, telling you the exact missing variable.
+
+**In depth:** The Zod schema uses `superRefine` over the parsed env after provider selectors are validated. `findMissingProviderCredentials()` returns structured entries `{ domain, envVar, selected, missingEnvVar }`; each becomes a Zod issue whose message names both the variable and the selector. Because validation runs before `connectDb`/listen, a misconfigured deployment fails in milliseconds rather than halfway through a payment or OTP. Lists of required credentials live in one catalog entry, so docs, env validation, and `check:providers` stay in sync. The `check:providers` CLI catches configuration errors from dynamic import and exits non-zero with the same clear message.
+
+#### 5.4 Resilient external HTTP wrapper
+
+**Simply:** Every internet call has a stopwatch (timeout), a few polite retries (with increasing waits), an optional cache, a queue to respect per-host rate limits, and a fallback plan if the provider is down.
+
+**In depth:** `externalHttp.service.js` wraps `fetch` with `AbortController` timeouts. Network errors, `429`, and `5xx` retry with exponential backoff (and `Retry-After` capped at 10s); other `4xx` are not retried because retrying an auth/schema error just wastes quota and can lock accounts. A per-host promise chain enforces a minimum start-to-start interval, so Nominatim's 1 request/second policy is enforced even with concurrent callers. Successful responses can be cached by key with TTL. A fallback callback turns provider failure into a degraded result (for example local fare estimate) instead of a 500. Provider pings pass short timeouts/retries so `check:providers` stays fast.
+
+#### 5.5 Branding as configuration, not copy edits
+
+**Simply:** Change one variable on each side (`APP_NAME`, `VITE_APP_NAME`) and the app name/logo mark/colors update; no component, email, notification, or `index.html` contains a hard-coded product name.
+
+**In depth:** Backend env schema default holds `YOURAPP`; `branding.js` exposes a frozen object consumed by logs, seed defaults, and future email/notification templates. Frontend has `branding.js` for pure default/trim logic shared by Vite config and browser config, `config.js` for `import.meta.env`, and `theme.js` for the logo mark and complete color palette. `main.jsx` calls `applyTheme()` once before React renders, setting CSS custom properties; CSS references variables instead of repeating brand hex values. Vite's `transformIndexHtml` plugin injects the configured app name into `%APP_NAME%` placeholders in both `index.html` files at dev/build time. `VITE_*` values are public build-time inputs, not secrets; production build args are passed through Compose, CI, and CD.
+
+#### 5.6 Driver simulator and browser GPS faking
+
+**Simply:** Demo drivers are real API users. The simulator logs them in and posts location updates so customers see movement without a phone. For the real UI, Chrome DevTools Sensors lets you type coordinates as fake GPS.
+
+**In depth:** The simulator reuses the same REST endpoints as the browser driver app (`/auth/register`, `/auth/login`, `/orders`, `/orders/:id/location`), so ownership checks, validation, rate limits, and Socket.IO broadcasts all run unchanged. It maintains per-order distance progress, advances along pickup→dropoff using haversine distance, and sends heading/speed/accuracy that look like a real GPS device. It starts at pickup while `assigned`, then moves after the driver marks `picked_up`/`in_transit`; Phase 1 replaces straight-line geometry with the selected routing provider, and Phase 2 replaces logged "online" with the real availability endpoint/events. Chrome DevTools → Sensors → Location overrides `navigator.geolocation` in the page, which exercises the actual driver browser code (`useLocationSharing`).
+
+### 6. How to test Phase 0 (checklist)
+
+- [x] Backend tests: `npm run test:backend` → 9 suites / 58 tests (original 8/50 untouched + new 8 tests).
+- [x] Frontend tests: `npm run test:frontend` → 3 files / 13 tests (original 2/9 untouched + new 4 tests).
+- [x] Provider check: `npm run check:providers` → all 7 default mock/local providers PASS, no network calls.
+- [x] Fail-fast check: `PAYMENT_PROVIDER=razorpay` without keys fails naming `RAZORPAY_KEY_ID`.
+- [x] Frontend builds: `npm run build:frontend` creates both apps with `YOURAPP` in titles.
+- [x] `docker compose config --quiet` passes for local Compose; production Compose validates with `deploy/.env.production.example`.
+- [x] Dev Compose build/up with health checks, admin seed, provider check inside API container, and live simulator smoke flow.
+- [x] `docs/PROVIDERS.md`, `docs/README.md`, updated `deploy/README.md`, and this Phase 0 section are committed with the rest of Phase 0.
+
+### 7. Interview questions and sample answers (Phase 0)
+
+**Q1. Why split the repo into `backend/`, `frontend/`, `deploy/`, and `docs/`, and why not use npm workspaces?**
+
+**Sample answer:** "The API, the two web apps, and deployment artifacts have different dependency graphs and build lifecycles. Giving `backend/` and `frontend/` their own lockfiles keeps Docker builds small and reproducible, and putting `deploy/` and `docs/` at the top level makes operations and documentation easy to find. The root `package.json` is deliberately only a shortcut layer with no dependencies, so there is no shared root `node_modules` hiding missing imports. npm workspaces would reduce duplicated install commands, but would add hoisting behavior and root-level tooling that this project does not need yet; independent packages are simpler to reason about and containerize."
+
+**Q2. Explain the provider framework. How do you avoid scattering `if (provider === 'razorpay')` checks?**
+
+**Sample answer:** "Every external dependency has a domain, a catalog entry with selectable implementations, and an adapter implementing a common contract. The env selects one adapter per domain; the registry validates credentials, builds the provider objects once, logs the active selection at startup, and business services ask `getProvider('payment')` instead of reading env directly. Mock, local, and live implementations plug into the same interface, so the calling service code path is identical. Adding a provider means adding a catalog entry and adapter, not touching controllers."
+
+**Q3. How do you make zero-credential local development work while still failing fast in production?**
+
+**Sample answer:** "Defaults are mock or local providers that require no variables, so the Zod schema validates successfully with a blank `.env`. The missing-credential check runs only for choices whose catalog mode is `live`; each live choice lists its required env vars. If someone sets `PAYMENT_PROVIDER=razorpay` without `RAZORPAY_KEY_ID`, a `superRefine` issue fails env parsing before the server connects to Mongo or listens, and the message names the exact missing variable and selector. `check:providers` runs the same validation and also performs a harmless live ping for selected real providers."
+
+**Q4. How does `check:providers` prove a real provider is configured without doing anything harmful?**
+
+**Sample answer:** "Each live adapter implements a read-only or connectivity ping: Razorpay and Twilio read a small account/payment resource, MSG91 reads its balance endpoint, OSRM requests a tiny demo route, Nominatim runs a one-result search with a custom User-Agent and 1 req/sec spacing, SMTP opens and closes a TCP connection, S3 signs and sends a `HEAD` bucket request, and Web Push validates the VAPID key pair locally because it needs no remote account. Timeouts are short, retries are bounded, and mock/local providers return immediately without network calls. Any failure is reported per provider and the script exits non-zero."
+
+**Q5. Why have a separate `externalHttp.service.js` instead of calling `fetch` inside each provider?**
+
+**Sample answer:** "Cross-cutting reliability policies should be enforced once. The wrapper applies AbortController timeouts, bounded exponential-backoff retries only for transient failures, optional caching, per-host rate limiting, and an optional fallback callback. That matters for third-party integrations: Nominatim has a strict usage policy, payment providers can rate-limit or return transient 5xx, and routing outages should degrade to a local estimate rather than failing the whole request. Centralizing it also makes behavior testable and auditable."
+
+**Q6. How is the product name truly centralized on both sides?**
+
+**Sample answer:** "Backend env validation defines `APP_NAME` with the working default `YOURAPP`; `branding.js` exposes it, and logs/seed defaults/notifications use that object. Frontend reads `VITE_APP_NAME` through a pure `resolveAppName` helper; `theme.js` derives the logo mark and owns the color palette, and a Vite plugin injects the name into `index.html` placeholders at build/dev time. Components import config/theme values instead of typing a name. Docker build args, Compose, CI, CD, and env templates pass `VITE_APP_NAME`. A few technical identifiers such as the Mongo database name, GHCR image names, cookie name, order-number prefix, and Redis key namespace are intentionally stable infrastructure identifiers, not user-facing brand copy."
+
+**Q7. How does the driver simulator work, and why is it valuable?**
+
+**Sample answer:** "It logs in demo driver accounts through the public API and posts the same REST location updates the browser sends, advancing each active order from pickup to dropoff with plausible heading/speed. It can optionally use admin credentials to assign pending orders round-robin. This makes demos, integration testing, and load tests possible without phones, while exercising real auth, ownership, validation, rate limits, and Socket.IO fan-out. For the browser UI, Chrome DevTools Sensors location override exercises the real frontend geolocation code. The current straight-line interpolation is isolated in `utils/geo.js` so Phase 1 can swap in the routing provider's geometry."
+
+**Q8. What could go wrong after moving the backend into `backend/`, and how did you protect against it?**
+
+**Sample answer:** "Path assumptions are the main risk: env file loading, test discovery, Docker build context, lockfile cache paths, CI working directories, Compose build contexts, and docs commands. I fixed env loading with a path derived from `import.meta.url`, moved the Jest config and tests together, set Compose and workflow contexts to `backend/`, and updated `cache-dependency-path`. The backend Dockerfile also had an invalid `node:24-alpine-slim` tag from an earlier edit; I verified with `docker manifest inspect` and fixed it to `node:24-alpine`. Preserving original test expectations and adding new tests around the restructure/provider/branding caught regressions."
+
+### 8. Trade-offs and "why I chose X over Y" (Phase 0)
+
+| Decision | Chose | Alternative | Why | What I give up |
+|---|---|---|---|---|
+| Repo tooling | Independent `backend`/`frontend` packages + thin root scripts | npm workspaces / Turborepo | No root `node_modules`, simple Docker contexts, fewer tools | A couple more install commands; root scripts only forward |
+| Env loading | `backend/.env` resolved relative to `env.js` URL | `dotenv.config()` with cwd default | Same behavior from repo root or backend; real env still wins | Slightly less obvious path resolution for newcomers |
+| Provider plumbing | Catalog + registry + adapter factories | Direct SDK calls behind switches | One interface for mock/local/live; validate/ping/log in one place | More small files; domain methods arrive as later phases need them |
+| Fail-fast validation | Zod `superRefine` for live providers only | Require all credentials always | Zero-credential default demo; clear error only when user opts in | Catalog must accurately list required env per real choice |
+| External HTTP | Shared wrapper with timeout/retry/rate/cache/fallback | `fetch` per service | Consistent policy compliance and outage behavior | Wrapper complexity; tests should clear cache/rate state |
+| Branding model | Env name + one backend branding module + one frontend theme file + Vite HTML plugin | Search/replace product name | Rename without touching components/templates; works for any final name | Requires rebuild/redeploy of static frontend and passing build args |
+| Stable technical IDs | Keep DB/image/cookie/order prefix/Redis namespace | Rename every `livetrack` occurrence immediately | Avoid breaking persisted data, GHCR packages, tests, Day 1–6 docs | Old working name remains in technical identifiers until a deliberate rename |
+| Simulator location | REST-only straight-line simulator in backend scripts | Socket.IO simulator + real maps routing | Simple, uses public API, works before Phase 1/2 | Less realistic geometry/availability until Phase 1/2 wire providers/endpoints |
+| Local Compose env | Defaults work without `.env`; optional `--env-file backend/.env` | Require root `.env` symlink/copy | Clean single `backend/.env` file; fresh clone works immediately | Docs must show `--env-file` when backend env values should drive Compose |
+
+### 9. Failure modes and operational notes (Phase 0)
+
+- **Selecting a real provider without keys:** env parsing throws before DB connect/listen; message names the missing variable. Fix backend/.env or deployment `.env.production`; run `npm run check:providers`.
+- **Invalid provider selector value:** Zod enum error lists valid values; verify the env var name in `backend/src/providers/definitions.js` / `docs/PROVIDERS.md`.
+- **Live provider ping fails:** Could be network/DNS/firewall, wrong credentials/region, rate policy violation (Nominatim missing custom UA), or provider outage. `check:providers` exits 1 and shows the HTTP/error detail; the API can still use mock/local providers if switched back.
+- **Live ping hangs:** Each ping timeout (`7–8s`) and registry timeout guard fail the provider cleanly; retries are short for checks so the script stays responsive.
+- **Startup from wrong directory / missing backend/.env:** In local dev the schema error lists missing `MONGO_URI`/`JWT_ACCESS_SECRET`; copy `backend/.env.example` to `backend/.env` (never commit it) or start from repo root with root scripts. In Compose, env vars are injected explicitly.
+- **Compose ignores backend/.env values:** Plain `docker compose up` uses Compose defaults; prefix commands with `--env-file backend/.env` when you want values from `backend/.env` to feed interpolation. Vite `VITE_*` values are baked at build time — rebuild web images after changing `VITE_APP_NAME` or URLs.
+- **Frontend shows wrong/blank brand:** Verify `VITE_APP_NAME` is non-empty (fallback is `YOURAPP`) and rebuild/restart Vite; check `frontend/src/shared/theme.js` and `vite.branding.js` if colors/logo mark differ.
+- **Simulator cannot log in existing driver:** It registers a new demo driver, and on `409` logs in with `SIMULATE_DRIVER_PASSWORD`/default. If an existing email uses a different password, override the email/password env vars or use fresh demo emails.
+- **Simulator has no active deliveries:** It prints no active deliveries until orders are assigned. Use the admin UI/API or `--auto-assign` with `ADMIN_EMAIL`/`ADMIN_PASSWORD` (or `SIMULATE_ADMIN_*`); confirm API base URL with `SIMULATE_API_URL`.
+- **Location update rejected:** Check order is in `assigned`/`picked_up`/`in_transit`, driver owns it, coordinates are valid, and rate limit (`LOCATION_RATE_LIMIT_MAX`) is not exceeded. Simulator only skips orders lacking pickup/dropoff coordinates.
+- **Old technical identifiers remain:** `livetrack` database/GHCR/network/cookie/order-prefix names are stable by design in Phase 0; renaming them later is a coordinated migration (DNS/images/data/volume) separate from display branding.
+
+### 10. Phase 0 checklist
+
+- [x] `/backend`, `/frontend`, `/deploy`, `/docs` structure with `git mv` history; no shared root `node_modules`.
+- [x] Thin root `package.json` convenience scripts; backend/frontend packages own dependencies and lockfiles.
+- [x] Provider catalog, registry, env selection/validation, startup logging, mock/local + live adapters, `check:providers`, `docs/PROVIDERS.md`.
+- [x] Branding single sources: backend `APP_NAME`/`branding.js`, frontend `VITE_APP_NAME`/`theme.js`, `%APP_NAME%` HTML injection, no hard-coded UI brand strings.
+- [x] Driver simulator `simulate:drivers` with demo drivers, optional auto-assign, route movement + geo helpers, and Chrome DevTools Sensors docs.
+- [x] Env vars added to backend `.env.example`, local `docker-compose.yml`, `deploy/docker-compose.prod.yml`, `deploy/.env.production.example`, and Zod env schema.
+- [x] Compose, CI/CD, deploy docs/scripts, and guide path references updated for the new structure.
+- [x] Original tests preserved (8/50 backend, 2/9 frontend) plus new provider/branding tests (9/58 backend, 3/13 frontend).
+- [x] Frontend builds, Compose config validation, Docker health/smoke, production validation, and Phase 0 git commit completed.
