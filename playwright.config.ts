@@ -12,7 +12,8 @@ export default defineConfig({
     ['list'],
     ['html', { outputFolder: 'playwright-report', open: 'never' }],
   ],
-  // Shared setup script that starts the backend and seeds demo data
+  // The e2e specs run against an already-running dev stack (`npm run dev:all`)
+  // so the broken global setup/teardown scripts are intentionally not used.
   // globalSetup: './e2e/global-setup.ts',
 
   // The three apps (customer, driver, admin) served on different ports
@@ -27,7 +28,7 @@ export default defineConfig({
       use: {
         baseURL: 'http://localhost:5173',
         viewport: { width: 1280, height: 720 },
-        headless: process.env.CI ? true : false,
+        headless: true,
         // Intercept API calls to use mock providers
         // route: '**/api/v1/**',
       },
@@ -38,7 +39,7 @@ export default defineConfig({
       use: {
         baseURL: 'http://localhost:5174',
         viewport: { width: 1280, height: 720 },
-        headless: process.env.CI ? true : false,
+        headless: true,
       },
     },
     // Admin UI (port 5175)
@@ -47,12 +48,9 @@ export default defineConfig({
       use: {
         baseURL: 'http://localhost:5175',
         viewport: { width: 1280, height: 720 },
-        headless: process.env.CI ? true : false,
+        headless: true,
       },
     },
   ],
   
-  // Shared test infrastructure
-  globalSetup: './e2e/global-setup.ts',
-  globalTeardown: './e2e/global-teardown.ts',
 });
