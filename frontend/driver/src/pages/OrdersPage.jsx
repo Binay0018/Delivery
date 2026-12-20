@@ -248,7 +248,7 @@ export default function OrdersPage() {
       const res = await api.put('/api/v1/drivers/me/profile', {
         vehicleType: profileForm.vehicleType,
         vehicleNumber: profileForm.vehicleNumber,
-        ...(profileForm.licenseNumber.trim() ? { licenseNumber: profileForm.licenseNumber.trim() } : {}),
+        licenseNumber: profileForm.licenseNumber.trim(),
       });
       setProfile(res.data.profile);
       setNotice('Driver profile saved. An admin can now review/approve it.');
