@@ -16,6 +16,8 @@ import {
   trackingActive,
 } from '@shared/format.js';
 import { useLocationSharing } from '@shared/useLocationSharing.js';
+import { useWakeLock } from '@shared/wakeLockHelper.js';
+import LocationErrorBoundary from '@shared/LocationErrorBoundary.jsx';
 
 function nextStepMessage(status) {
   switch (status) {
@@ -45,11 +47,16 @@ export default function OrderDetailPage() {
   const [attemptsRemaining, setAttemptsRemaining] = useState(null);
   const [cashCollected, setCashCollected] = useState(false);
 
+  const trackableNow = order ? trackingActive(order.status) : false;
+
   const locationSharing = useLocationSharing({
     socket,
     orderId,
-    active: order ? trackingActive(order.status) : false,
+    active: trackableNow,
   });
+
+  // Keep the screen awake while this delivery is assigned / picked up / in transit.
+  useWakeLock(trackableNow);
 
   useEffect(() => {
     let cancelled = false;
@@ -195,8 +202,15 @@ export default function OrderDetailPage() {
   const nextAction = driverNextAction(order.status);
   const trackable = trackingActive(order.status);
   const history = [...(order.statusHistory || [])].reverse();
-  const { lastSentLocation, position, sharing, sending, lastSentAt, error: gpsError } =
-    locationSharing;
+  const {
+    lastSentLocation,
+    position,
+    sharing,
+    sending,
+    lastSentAt,
+    error: gpsError,
+    errorCode: gpsErrorCode,
+  } = locationSharing;
 
   const displayedLocation =
     lastSentLocation &&
@@ -382,10 +396,14 @@ export default function OrderDetailPage() {
                   </div>
                 )}
 
-                {gpsError && (
-                  <p className="form-error" role="alert">
-                    {gpsError}
-                  </p>
+                {gpsErrorCode != null ? (
+                  <LocationErrorBoundary enabled={false} errorCode={gpsErrorCode} />
+                ) : (
+                  gpsError && (
+                    <p className="form-error" role="alert">
+                      {gpsError}
+                    </p>
+                  )
                 )}
               </div>
             )}

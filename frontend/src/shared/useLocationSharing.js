@@ -24,7 +24,7 @@ function buildReading(coords) {
   return reading;
 }
 
-function geolocationErrorMessage(error) {
+export function geolocationErrorMessage(error) {
   switch (error?.code) {
     case 1:
       return 'Location permission was denied. Enable it in browser settings to share GPS.';
@@ -49,6 +49,7 @@ export function useLocationSharing({ socket, orderId, active }) {
   const [position, setPosition] = useState(null);
   const [lastSentAt, setLastSentAt] = useState(null);
   const [error, setError] = useState('');
+  const [errorCode, setErrorCode] = useState(null);
   const [sending, setSending] = useState(false);
   const [lastSentLocation, setLastSentLocation] = useState(null);
   const inFlightRef = useRef(false);
@@ -63,6 +64,7 @@ export function useLocationSharing({ socket, orderId, active }) {
     setLastSentAt(null);
     setLastSentLocation(null);
     setError('');
+    setErrorCode(null);
     setSending(false);
     lastSentAtRef.current = 0;
   }, [orderId]);
@@ -73,6 +75,7 @@ export function useLocationSharing({ socket, orderId, active }) {
 
   const start = useCallback(() => {
     setError('');
+    setErrorCode(null);
     setSharing(true);
   }, []);
 
@@ -166,6 +169,7 @@ export function useLocationSharing({ socket, orderId, active }) {
       (geoError) => {
         if (stopped) return;
         setError(geolocationErrorMessage(geoError));
+        setErrorCode(typeof geoError?.code === 'number' ? geoError.code : null);
         if (geoError?.code === 1) setSharing(false);
       },
       {
@@ -192,6 +196,7 @@ export function useLocationSharing({ socket, orderId, active }) {
     lastSentAt,
     lastSentLocation,
     error,
+    errorCode,
     sending,
     supported,
   };
