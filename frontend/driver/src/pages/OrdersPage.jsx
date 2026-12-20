@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { api, describeApiError } from '@shared/api.js';
 import { useAuth } from '@shared/auth.jsx';
 import OrderCard from '@shared/components/OrderCard.jsx';
 import { useOrders } from '@shared/useOrders.js';
-import { ORDER_STATUS, statusLabel, trackingActive } from '@shared/format.js';
+import { ORDER_STATUS, formatAddress, formatDistance, statusLabel, trackingActive } from '@shared/format.js';
 
 const FILTERS = [
   'all',
@@ -13,36 +14,350 @@ const FILTERS = [
   ORDER_STATUS.CANCELLED,
 ];
 
+function formatOfferCountdown(expiresAt) {
+  if (!expiresAt) return '';
+  const remainingMs = new Date(expiresAt).getTime() - Date.now();
+  if (remainingMs <= 0) return 'expired';
+  const seconds = Math.ceil(remainingMs / 1000);
+  return `${seconds}s left`;
+}
+
 export default function OrdersPage() {
   const { socket } = useAuth();
   const { orders, loading, error, reload } = useOrders(socket);
   const [filter, setFilter] = useState('all');
+  const [profile, setProfile] = useState(null);
+  const [offers, setOffers] = useState([]);
+  const [busy, setBusy] = useState('');
+  const [notice, setNotice] = useState('');
+  const [pageError, setPageError] = useState('');
+  const [profileForm, setProfileForm] = useState({
+    vehicleType: 'two_wheeler',
+    vehicleNumber: '',
+    licenseNumber: '',
+  });
+
+  const loadProfile = useCallback(async () => {
+    try {
+      const res = await api.get('/api/v1/drivers/me');
+      setProfile(res.data.profile);
+      setProfileForm((current) => ({
+        vehicleType: res.data.profile?.vehicleType || current.vehicleType,
+        vehicleNumber: res.data.profile?.vehicleNumber || '',
+        licenseNumber: res.data.profile?.licenseNumber || '',
+      }));
+    } catch (loadError) {
+      setPageError(describeApiError(loadError));
+    }
+  }, []);
+
+  const loadOffers = useCallback(async () => {
+    try {
+      const res = await api.get('/api/v1/drivers/me/offers?status=pending');
+      setOffers(res.data.offers || []);
+    } catch {
+      // Keep the page usable even if offers polling fails briefly.
+    }
+  }, []);
+
+  useEffect(() => {
+    loadProfile();
+    loadOffers();
+  }, [loadProfile, loadOffers]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      loadOffers();
+      loadProfile();
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [loadOffers, loadProfile]);
+
+  useEffect(() => {
+    if (!socket) return undefined;
+    const onChanged = () => {
+      loadOffers();
+      loadProfile();
+      reload();
+    };
+    socket.on('offer:updated', onChanged);
+    socket.on('driver:updated', onChanged);
+    socket.on('order:updated', onChanged);
+    return () => {
+      socket.off('offer:updated', onChanged);
+      socket.off('driver:updated', onChanged);
+      socket.off('order:updated', onChanged);
+    };
+  }, [socket, loadOffers, loadProfile, reload]);
+
+  async function toggleOnline() {
+    if (!profile) return;
+    setBusy('availability');
+    setPageError('');
+    setNotice('');
+    try {
+      let payload = { isOnline: !profile.isOnline };
+      if (payload.isOnline) {
+        const position = await new Promise((resolve, reject) => {
+          if (!navigator.geolocation) {
+            reject(new Error('Geolocation is not supported by this browser.'));
+            return;
+          }
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 10000,
+            maximumAge: 10000,
+          });
+        });
+        payload = {
+          ...payload,
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+          accuracyMeters: position.coords.accuracy,
+        };
+      }
+
+      const res = await api.patch('/api/v1/drivers/me/availability', payload);
+      setProfile(res.data.profile);
+      setNotice(
+        res.data.profile.isOnline
+          ? 'You are online. Nearby offers will appear here.'
+          : 'You are offline.',
+      );
+      await loadOffers();
+    } catch (actionError) {
+      if (actionError?.code === 1 || actionError?.message?.toLowerCase?.().includes('denied')) {
+        setPageError('Location permission is required to go online.');
+      } else {
+        setPageError(describeApiError(actionError));
+      }
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function acceptOffer(offerId) {
+    setBusy(`accept:${offerId}`);
+    setPageError('');
+    setNotice('');
+    try {
+      await api.post(`/api/v1/drivers/me/offers/${offerId}/accept`);
+      setNotice('Offer accepted. The delivery is now assigned to you.');
+      await Promise.all([loadOffers(), reload(), loadProfile()]);
+    } catch (actionError) {
+      setPageError(describeApiError(actionError));
+      await loadOffers();
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function declineOffer(offerId) {
+    setBusy(`decline:${offerId}`);
+    setPageError('');
+    setNotice('');
+    try {
+      await api.post(`/api/v1/drivers/me/offers/${offerId}/decline`, {});
+      setNotice('Offer declined.');
+      await loadOffers();
+    } catch (actionError) {
+      setPageError(describeApiError(actionError));
+      await loadOffers();
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function saveProfile(event) {
+    event.preventDefault();
+    setBusy('profile');
+    setPageError('');
+    setNotice('');
+    try {
+      const res = await api.put('/api/v1/drivers/me/profile', {
+        vehicleType: profileForm.vehicleType,
+        vehicleNumber: profileForm.vehicleNumber,
+        ...(profileForm.licenseNumber.trim() ? { licenseNumber: profileForm.licenseNumber.trim() } : {}),
+      });
+      setProfile(res.data.profile);
+      setNotice('Driver profile saved. An admin can now review/approve it.');
+    } catch (actionError) {
+      setPageError(describeApiError(actionError));
+    } finally {
+      setBusy('');
+    }
+  }
 
   const visibleOrders = filter === 'all' ? orders : orders.filter((order) => order.status === filter);
   const activeCount = orders.filter((order) => trackingActive(order.status)).length;
+  const approved = profile?.approvalStatus === 'approved';
 
   return (
     <div className="stack-lg">
       <div className="page-head">
         <div>
           <p className="eyebrow">Driver dashboard</p>
-          <h1>Assigned deliveries</h1>
+          <h1>Deliveries and offers</h1>
           <p className="muted">
             {orders.length === 0
-              ? 'New jobs appear here as soon as dispatch assigns them to you.'
+              ? 'Go online to receive nearby delivery offers.'
               : `${orders.length} deliver${orders.length === 1 ? 'y' : 'ies'} · ${activeCount} active`}
           </p>
         </div>
-      </div>
-
-      {error && (
-        <div className="notice error" role="alert">
-          <span>{error}</span>
-          <button type="button" className="btn btn-ghost" onClick={reload}>
-            Retry
+        <div className="row-actions">
+          <button type="button" className="btn btn-ghost" onClick={() => { loadProfile(); loadOffers(); reload(); }}>
+            Refresh
+          </button>
+          <button
+            type="button"
+            className={`btn ${profile?.isOnline ? 'btn-ghost' : 'btn-primary'}`}
+            onClick={toggleOnline}
+            disabled={!profile || busy === 'availability'}
+          >
+            {busy === 'availability' ? 'Saving...' : profile?.isOnline ? 'Go offline' : 'Go online'}
           </button>
         </div>
+      </div>
+
+      {(pageError || error) && (
+        <div className="notice error" role="alert">
+          <span>{pageError || error}</span>
+          {error && !pageError && (
+            <button type="button" className="btn btn-ghost" onClick={reload}>
+              Retry
+            </button>
+          )}
+        </div>
       )}
+
+      {notice && <div className="notice success">{notice}</div>}
+
+      <section className="card">
+        <div className="section-head">
+          <div>
+            <p className="eyebrow">Driver profile</p>
+            <h2>Vehicle details</h2>
+          </div>
+          <span className={`badge ${approved ? 'status-delivered' : 'status-pending'}`}>
+            {profile?.approvalStatus || 'loading'}
+          </span>
+        </div>
+        <p className="muted small">
+          Save your vehicle details before approval. Documents can be uploaded via the driver API (Phase 2 provider-backed storage).
+        </p>
+        <form className="form-grid" onSubmit={saveProfile}>
+          <label className="field">
+            <span>Vehicle type</span>
+            <select
+              value={profileForm.vehicleType}
+              onChange={(e) => setProfileForm((c) => ({ ...c, vehicleType: e.target.value }))}
+            >
+              <option value="two_wheeler">Two-wheeler</option>
+              <option value="three_wheeler">Three-wheeler</option>
+              <option value="mini_truck">Mini truck</option>
+              <option value="truck">Truck</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>Vehicle number</span>
+            <input
+              value={profileForm.vehicleNumber}
+              onChange={(e) => setProfileForm((c) => ({ ...c, vehicleNumber: e.target.value }))}
+              placeholder="KA 01 AB 1234"
+              required
+            />
+          </label>
+          <label className="field">
+            <span>Licence number (optional)</span>
+            <input
+              value={profileForm.licenseNumber}
+              onChange={(e) => setProfileForm((c) => ({ ...c, licenseNumber: e.target.value }))}
+              placeholder="DL-1420110012345"
+            />
+          </label>
+          <div className="field" style={{ alignSelf: 'end' }}>
+            <button type="submit" className="btn btn-primary" disabled={busy === 'profile'}>
+              {busy === 'profile' ? 'Saving...' : 'Save profile'}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section className="card">
+        <div className="section-head">
+          <div>
+            <p className="eyebrow">Availability</p>
+            <h2>{profile?.isOnline ? 'Online' : 'Offline'}</h2>
+          </div>
+        </div>
+        <p className="muted">
+          {!profile
+            ? 'Loading driver profile...'
+            : !approved
+              ? 'Your driver profile must be approved by an admin before you can go online and receive offers.'
+              : profile.isOnline
+                ? 'You are visible for nearest-driver dispatch. Keep this page open to receive offers.'
+                : 'Go online when you are ready to receive delivery offers.'}
+        </p>
+        {profile?.vehicleType && (
+          <p className="muted small">Vehicle: {profile.vehicleType}{profile.vehicleNumber ? ` · ${profile.vehicleNumber}` : ''}</p>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="section-head">
+          <div>
+            <p className="eyebrow">Offers</p>
+            <h2>Pending delivery offers</h2>
+          </div>
+          <span className="muted small">{offers.length} pending</span>
+        </div>
+
+        {offers.length === 0 ? (
+          <p className="muted">No pending offers right now.</p>
+        ) : (
+          <div className="stack">
+            {offers.map((offer) => {
+              const order = offer.order || {};
+              return (
+                <div key={offer.id} className="card" style={{ padding: '1rem' }}>
+                  <div className="section-head">
+                    <div>
+                      <strong>{order.orderNumber || 'Delivery offer'}</strong>
+                      <p className="muted small">{formatOfferCountdown(offer.expiresAt)}</p>
+                    </div>
+                    <span className="badge status-pending">{order.serviceType || 'delivery'}</span>
+                  </div>
+                  <p className="small"><strong>Pickup:</strong> {formatAddress(order.pickup)}</p>
+                  <p className="small"><strong>Dropoff:</strong> {formatAddress(order.dropoff)}</p>
+                  <p className="muted small">
+                    Distance to pickup: {formatDistance(offer.distanceMeters)}
+                    {order.pricing?.total != null ? ` · Fare ${order.pricing.currency || 'INR'} ${order.pricing.total}` : ''}
+                  </p>
+                  <div className="row-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => acceptOffer(offer.id)}
+                      disabled={busy === `accept:${offer.id}` || busy === `decline:${offer.id}`}
+                    >
+                      {busy === `accept:${offer.id}` ? 'Accepting...' : 'Accept'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => declineOffer(offer.id)}
+                      disabled={busy === `accept:${offer.id}` || busy === `decline:${offer.id}`}
+                    >
+                      {busy === `decline:${offer.id}` ? 'Declining...' : 'Decline'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       <div className="toolbar">
         <label className="field inline">
@@ -64,7 +379,7 @@ export default function OrdersPage() {
           <h2>{orders.length === 0 ? 'No deliveries assigned yet' : 'No deliveries with that status'}</h2>
           <p className="muted">
             {orders.length === 0
-              ? 'Keep this page open. When an admin assigns an order to you, it appears here with a notification.'
+              ? 'Accepted offers and admin-assigned jobs appear here.'
               : 'Try a different status filter.'}
           </p>
         </div>

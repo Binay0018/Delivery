@@ -44,6 +44,12 @@ process.env.AUTH_RATE_LIMIT_MAX = '100000';
 process.env.LOCATION_RATE_LIMIT_WINDOW_SECONDS = '60';
 process.env.LOCATION_RATE_LIMIT_MAX = '100000';
 process.env.QUOTE_TTL_SECONDS = '900';
+process.env.DISPATCH_RADIUS_KM = '15';
+process.env.DISPATCH_OFFER_LIMIT = '3';
+process.env.DISPATCH_OFFER_TIMEOUT_SECONDS = '15';
+process.env.DISPATCH_SWEEP_INTERVAL_SECONDS = '60';
+process.env.DISPATCH_PRESENCE_TTL_SECONDS = '90';
+process.env.UPLOAD_DIR = 'uploads-test';
 
 process.env.TRUST_PROXY = 'false';
 

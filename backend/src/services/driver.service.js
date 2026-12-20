@@ -12,6 +12,9 @@ import { DriverProfile } from '../models/driverProfile.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import { idOf, sameId } from '../utils/ids.js';
 import { deleteObject, readObject, storeObject } from './storage.service.js';
+import { dispatchOrder } from './dispatch.service.js';
+import { ORDER_STATUS } from '../constants/orderStatus.js';
+import { Order } from '../models/order.model.js';
 
 function assertDriver(actor) {
   if (actor?.role !== ROLES.DRIVER) {
@@ -366,6 +369,27 @@ export async function updateDriverAvailability({ actor, input }) {
     }
 
     emitDriverUpdated('availability', updated);
+
+    // Best-effort: when a driver comes online, try dispatching pending orders that
+    // previously exhausted their candidate pool.
+    void (async () => {
+      try {
+        const pending = await Order.find({ status: ORDER_STATUS.PENDING, driver: null })
+          .select('_id')
+          .sort({ createdAt: 1 })
+          .limit(10);
+        for (const order of pending) {
+          try {
+            await dispatchOrder({ orderId: order._id });
+          } catch {
+            // ignore per-order dispatch failures
+          }
+        }
+      } catch (error) {
+        console.warn('[dispatch] online trigger failed:', error?.message || error);
+      }
+    })();
+
     return serializeDriverProfile(updated);
   }
 

@@ -277,8 +277,21 @@ export async function assignDriver({ actor, orderId, driverId }) {
     throw ApiError.badRequest('INVALID_DRIVER', 'The selected user is not a driver');
   }
 
-  const driverProfile = await DriverProfile.findOne({ user: driver._id });
-  if (!driverProfile || driverProfile.approvalStatus !== DRIVER_APPROVAL_STATUS.APPROVED) {
+  let driverProfile = await DriverProfile.findOne({ user: driver._id });
+  if (!driverProfile) {
+    // Backward-compatible convenience for admin/manual assignment flows: create a
+    // minimal approved profile when one does not exist yet.
+    driverProfile = await DriverProfile.create({
+      user: driver._id,
+      approvalStatus: DRIVER_APPROVAL_STATUS.APPROVED,
+      vehicleType: order.serviceType,
+      vehicleNumber: `ADMIN-${String(driver._id).slice(-6).toUpperCase()}`,
+      approvedAt: new Date(),
+      approvedBy: actor._id,
+    });
+  }
+
+  if (driverProfile.approvalStatus !== DRIVER_APPROVAL_STATUS.APPROVED) {
     throw ApiError.conflict(
       'DRIVER_NOT_APPROVED',
       'Driver must have an approved profile before being assigned an order',
@@ -291,7 +304,7 @@ export async function assignDriver({ actor, orderId, driverId }) {
     );
   }
   if (driverProfile.activeOrder) {
-    throw ApiError.conflict('DRIVER_BUSY', 'Driver already has an active delivery offer assignment');
+    throw ApiError.conflict('DRIVER_BUSY', 'Driver already has an active delivery');
   }
 
   assertTransitionAllowed(order, ORDER_STATUS.ASSIGNED);

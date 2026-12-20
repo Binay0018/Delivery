@@ -23,3 +23,7 @@ npm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local storage uploads
+backend/uploads/
+backend/uploads-test/

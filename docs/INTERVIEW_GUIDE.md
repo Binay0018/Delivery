@@ -3714,3 +3714,115 @@ flowchart TD
 - [x] `QUOTE_TTL_SECONDS` added to env schema, backend `.env.example`, root Compose, production Compose, production env example and test env.
 - [x] Customer booking UI redesigned with autocomplete/current location, vehicle cards, auto quotes and fare breakdown; fare/vehicle/route shown on customer and driver order views.
 - [x] Backend 10 suites / 70 tests, frontend 4 files / 19 tests, both builds, Compose validation, provider check, and live API + browser smoke completed.
+
+
+---
+
+# Day 7 / Phase 2 - Driver onboarding, dispatch, and order offers
+
+## 1. What changed and why
+
+Phase 2 turned manual admin assignment into a working dispatch flow while keeping the existing order state machine intact.
+
+- **Driver onboarding/profile (provider-backed documents).** Added `DriverProfile` (`backend/src/models/driverProfile.model.js`) with approval state (`pending`/`approved`/`rejected`), vehicle details, online/availability fields, GeoJSON `location` (`2dsphere`), and embedded document metadata. Drivers save profile (`PUT /api/v1/drivers/me/profile`) and upload documents (`POST /api/v1/drivers/me/documents`) as base64 payloads validated by Zod (`backend/src/validators/driver.validator.js`). File bytes are stored through the storage provider contract (`backend/src/services/storage.service.js` + `backend/src/providers/adapters/storage.providers.js`), with local disk as default and S3 adapter support. When a live S3 provider is selected but unavailable, storage falls back to local and records `fallbackUsed` in document metadata.
+- **Admin review.** Admin endpoints list/review drivers and download documents (`backend/src/routes/admin.routes.js`, `backend/src/controllers/admin.controller.js`, `backend/src/services/driver.service.js`): `GET /api/v1/admin/drivers`, `PATCH /api/v1/admin/drivers/:driverId/approval`, `GET /api/v1/admin/drivers/:driverId/documents/:documentId`. Approval emits a domain event and in-app notification.
+- **Driver availability.** Drivers go online/offline with a current GPS point (`PATCH /api/v1/drivers/me/availability`). The server stores location/accuracy/timestamp and only allows approved drivers online. Socket `driver:availability` also updates availability (`backend/src/realtime/socket.js`).
+- **Nearest-driver dispatch + time-boxed offers.** New `DriverOffer` model (`backend/src/models/driverOffer.model.js`) stores per-order/per-driver offers with expiry, status, distance and wave. `backend/src/services/dispatch.service.js` finds nearest eligible drivers by approved+online+fresh location+vehicle type+no active order, using haversine distance against pickup coordinates. Order creation triggers dispatch; dispatch creates offers, sets order `dispatch.status` to `searching`, and re-dispatches when offers expire/decline. Expired offers are swept by an in-process interval scheduler started/stopped in `backend/src/server.js`.
+- **Atomic accept race safety.** Offer acceptance is a claim sequence: atomically claim pending non-expired offer, atomically lock driver profile (`activeOrder` null -> order), atomically claim order (`pending`, no driver -> `assigned`). Losers roll back and receive 409 conflicts. This prevents two drivers from winning the same order.
+- **Order integration.** `order.service` still owns the order state machine. It starts dispatch after creation, cancels pending offers on admin assignment/cancellation, releases driver active-order lock on delivered/cancelled terminal paths, and keeps manual admin assignment as an override (`POST /api/v1/admin/orders/:orderId/dispatch` added for retry). Order model now carries dispatch metadata (`backend/src/models/order.model.js`).
+- **Realtime/notifications.** Added `driver.updated` and `offer.updated` domain events (`backend/src/events/orderEvents.js`). Socket emits `driver:updated` and `offer:updated` to driver/admin rooms (`backend/src/realtime/socket.js`). Notification service persists offer/approval notifications (`backend/src/services/notification.service.js`, constants/model updated).
+- **Driver UI.** `frontend/driver/src/pages/OrdersPage.jsx` now shows profile save, online/offline toggle (captures browser geolocation), pending offers with accept/decline, and assigned deliveries. Shared API gained `api.put`.
+- **Env/config.** Added dispatch/storage envs: `DISPATCH_RADIUS_KM`, `DISPATCH_OFFER_LIMIT`, `DISPATCH_OFFER_TIMEOUT_SECONDS`, `DISPATCH_SWEEP_INTERVAL_SECONDS`, `DISPATCH_PRESENCE_TTL_SECONDS`, `UPLOAD_DIR` (and existing S3 vars) to `backend/src/config/env.js`, `backend/.env.example`, `backend/tests/setupEnv.js`, `docker-compose.yml`, `deploy/docker-compose.prod.yml`, `deploy/.env.production.example`.
+
+## 2. How to test (commands + expected)
+
+```powershell
+npm --prefix backend test
+npm --prefix frontend test
+npm --prefix frontend run build:customer
+npm --prefix frontend run build:driver
+docker compose config --quiet
+docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production.example config --quiet
+npm run check:providers
+```
+
+Expected: backend tests pass; frontend tests pass; both Vite builds succeed; both compose configs exit 0; provider check reports 7/7 pass (mock/local).
+
+Live API smoke (supertest/app script, temp Mongo): register/login admin+customer+driver -> driver saves profile/uploads 3 docs -> admin approves -> driver goes online with lat/lng -> customer creates quoted order -> dispatch creates pending offer -> driver accepts -> order becomes assigned -> driver updates to picked_up. Observed result: all steps succeeded (see verification section).
+
+## 3. Concepts learned (simple + deep)
+
+- **Simple:** Dispatch means "find a nearby available driver and ask them to take the job". Offers expire so one slow driver does not block the order forever.
+- **Deep:** The hard part is correctness under concurrency. "Nearest driver" is a read decision; "accept offer" is a write decision. Reads can be approximate (haversine distance, stale-by-seconds location), but writes must be atomic. The accept path uses conditional updates (`findOneAndUpdate` with state predicates) as a compare-and-set primitive: only one request can move offer pending->accepted, only one can lock `DriverProfile.activeOrder`, and only one can move order pending/undrivered->assigned. Losers get conflicts and roll back prior claims.
+- **Simple:** Driver documents are stored through a provider so local dev uses disk and production can switch to S3.
+- **Deep:** Storage is a reliability boundary. The adapter returns metadata (key/provider/fallbackUsed). A live S3 write failure falls back to local so onboarding does not fail mid-upload, but metadata records the fallback for operator visibility. Reads try the selected provider first, then local fallback. Deleting tries both where relevant. This keeps the service's contract stable while making failure modes explicit.
+
+## 4. Interview Q&A
+
+**Q (easy): Why not assign the nearest driver directly without offers?**
+A: Direct assignment is simpler but gives drivers no choice and makes "driver unavailable" recovery awkward. Offers add a small negotiation window: the server picks eligible candidates, drivers explicitly accept, and timeout/decline naturally rolls to the next wave.
+
+**Q (easy): Why store driver location as GeoJSON?**
+A: MongoDB 2dsphere indexes GeoJSON Point coordinates (`[lng, lat]`) and support proximity/radius queries. It also keeps lat/lng ordering explicit.
+
+**Q (medium): How do you prevent two drivers accepting the same order?**
+A: The offer is first claimed atomically with `status=pending`, matching driver, and `expiresAt > now`. Then the driver profile is claimed with `activeOrder:null`. Then the order is claimed with `status=pending` and `driver:null`. If any step loses, previous claims are rolled back and the API returns 409. Competing pending offers are cancelled after the order claim succeeds.
+
+**Q (medium): What happens when no driver is nearby?**
+A: Dispatch marks the order dispatch state as `exhausted` (order remains pending/unassigned), and admin can retry dispatch. When a driver comes online, the service triggers a best-effort dispatch attempt for pending orders. The scheduler also sweeps expired offers and re-dispatches.
+
+**Q (hard): Why a DB lock/state machine instead of an in-memory mutex?**
+A: In-memory locks only protect one Node process. With multiple API instances, restarts, or delayed requests, two processes can accept concurrently. Mongo conditional updates are atomic per document and visible to every instance. This uses the database as the source of truth for state transitions.
+
+**Q (hard): What are the trade-offs of the fallback-to-local storage strategy?**
+A: It improves onboarding availability during object-store outages, but creates split-brain storage (some files local, some S3). Metadata records `fallbackUsed` and reads check provider then local. The operator must reconcile/migrate local fallback files to S3. For strict compliance environments, fail-closed would be safer.
+
+## 5. Trade-offs and decisions
+
+| Decision | Chosen | Alternative | Why | Trade-off |
+|---|---|---|---|---|
+| Dispatch candidate selection | Haversine distance from stored driver location | Live routing ETA per candidate | Cheap, deterministic, no external dependency; good enough for nearby dispatch | ETA/traffic not considered |
+| Offer delivery | Persisted offers + REST polling/UI refresh + socket events | Push-only/socket-only | Works even if socket disconnects; easy to test | Polling adds small load |
+| Accept atomicity | Mongo conditional updates / compare-and-set | Distributed lock / transaction everywhere | Simple, works on standalone Mongo for per-document atomicity | Multi-document rollbacks are compensating, not a single transaction |
+| Driver location source | Driver availability/update includes lat/lng; order GPS uses existing location pipeline | Separate live location heartbeat service | Minimal moving parts for Phase 2 | Dispatch freshness depends on drivers updating/going online |
+| Storage fallback | Fallback to local on live-provider failure | Fail hard | Driver onboarding remains usable in demo/dev | Potential local/S3 split-brain; needs reconciliation |
+| Admin manual assign | Kept as override; cancels pending offers | Remove manual assignment | Useful for ops/support and fallback | Two assignment paths to maintain |
+
+## 6. Failure modes / edge cases
+
+- **Driver not approved / missing profile fields/docs:** cannot go online or be approved until required data exists; API returns 403/409 with details.
+- **No online drivers nearby:** order stays pending; dispatch status becomes exhausted; admin can retry or driver can come online later.
+- **Offer expired:** accept/decline returns 409; sweeper/next action marks expired and attempts next wave.
+- **Concurrent accepts:** one succeeds (200), others get 409; order has exactly one driver.
+- **S3/storage outage:** upload may fall back to local when configured for live provider; `fallbackUsed` is recorded. If local also fails, upload errors.
+- **Stale driver location:** dispatch ignores drivers outside presence TTL/radius; driver must refresh availability/location.
+- **Duplicate dispatch calls:** pending non-expired offers prevent duplicate waves; unique `(order, driver)` prevents duplicate offer rows.
+
+## 7. Diagram
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Customer
+    participant API as API
+    participant D as Dispatch Service
+    participant DR as Driver
+    participant DB as MongoDB
+
+    C->>API: POST /orders (priced quote/order)
+    API->>DB: Insert order (pending)
+    API->>D: dispatchOrder(orderId)
+    D->>DB: Find approved online nearby drivers
+    D->>DB: Create pending DriverOffer(s) + set dispatch.searching
+    D-->>DR: offer:updated (socket/poll sees pending offer)
+
+    DR->>API: POST /drivers/me/offers/:id/accept
+    API->>DB: Claim offer pending -> accepted
+    API->>DB: Lock driver activeOrder null -> orderId
+    API->>DB: Claim order pending/unassigned -> assigned
+    API->>DB: Cancel competing offers
+    API-->>C: order:updated (assigned)
+    API-->>DR: offer/order response
+
+    Note over D,DB: If no accept before expiry, sweeper marks offers expired and dispatches next wave.
+```
