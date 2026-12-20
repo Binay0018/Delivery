@@ -7,6 +7,7 @@ import { disconnectRedis, initRedis } from './config/redis.js';
 import { logActiveProviders } from './providers/index.js';
 import { closeSocketServer, initSocketServer } from './realtime/socket.js';
 import { startDispatchScheduler, stopDispatchScheduler } from './services/dispatch.service.js';
+import { loadVehicleTypeOverrides } from './constants/pricingCatalog.js';
 
 let server = null;
 let io = null;
@@ -20,6 +21,11 @@ async function start() {
   // Redis is optional. If it is configured, the shared client powers the
   // Socket.IO adapter, rate-limit counters, and the cache-aside layer.
   const redisClient = await initRedis();
+
+  await loadVehicleTypeOverrides({ force: true });
+  console.log('[pricing] Vehicle type overrides loaded');
+  const vtRefresh = setInterval(() => { void loadVehicleTypeOverrides().catch((e) => console.error('[pricing] override refresh failed', e)); }, Math.max(5, Number(process.env.VEHICLE_TYPE_OVERRIDE_TTL_SECONDS || 30)) * 1000);
+  vtRefresh.unref();
 
   server = http.createServer(app);
   io = await initSocketServer(server, { redisClient });

@@ -76,6 +76,12 @@ export const MAX_SERVICE_CAPACITY_KG = Math.max(
 );
 
 const overrides = new Map();
+let lastLoadedAt = 0;
+const overrideTtlMs = () => {
+  const sec = Number(process.env.VEHICLE_TYPE_OVERRIDE_TTL_SECONDS || 30);
+  return (Number.isFinite(sec) && sec >= 0 ? sec : 30) * 1000;
+};
+
 export function applyVehicleTypeOverride(key, patch) {
   const base = SERVICE_CATALOG.find((s) => s.id === key);
   if (!base) return null;
@@ -84,7 +90,26 @@ export function applyVehicleTypeOverride(key, patch) {
   return overrides.get(key);
 }
 export function getVehicleTypeOverride(key) { return overrides.get(key) || null; }
-export function clearVehicleTypeOverrides() { overrides.clear(); }
+export function clearVehicleTypeOverrides() { overrides.clear(); lastLoadedAt = 0; }
+export function markVehicleTypeOverridesLoaded() { lastLoadedAt = Date.now(); }
+
+export async function loadVehicleTypeOverrides({ force = false } = {}) {
+  const ttl = overrideTtlMs();
+  const now = Date.now();
+  if (!force && lastLoadedAt && (ttl === 0 || now - lastLoadedAt < ttl)) return { loaded: false };
+  const { VehicleTypeConfig } = await import('../models/vehicleTypeConfig.model.js');
+  const rows = await VehicleTypeConfig.find().lean();
+  overrides.clear();
+  for (const row of rows) {
+    if (!row?.key) continue;
+    const base = SERVICE_CATALOG.find((s) => s.id === row.key);
+    if (!base) continue;
+    const merged = { ...base, ...row, id: row.key };
+    overrides.set(row.key, Object.freeze(merged));
+  }
+  lastLoadedAt = Date.now();
+  return { loaded: true, count: rows.length };
+}
 
 function mergedDef(service) {
   return overrides.get(service.id) || service;

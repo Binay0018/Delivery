@@ -150,3 +150,23 @@ test('analytics summary and live return expected numbers', async () => {
   expect(live.body.data.drivers.length).toBe(1);
   expect(live.body.data.orders.length).toBeGreaterThanOrEqual(1);
 });
+
+
+test('vehicle type override survives pricing module re-init (restart simulation)', async () => {
+  const admin = await createUser({ name:'Admin', email:'a4@ex.com', role: ROLES.ADMIN });
+  const customer = await createUser({ name:'Cust4', email:'cust4@ex.com', role: ROLES.CUSTOMER });
+  const adminTok = await loginAs(admin.email);
+  const custTok = await loginAs(customer.email);
+
+  const patch = await api().patch('/api/v1/admin/vehicle-types/two_wheeler').set(bearer(adminTok)).send({ baseFare: 77 });
+  expect(patch.status).toBe(200);
+
+  // simulate restart: clear in-memory overrides, then force reload from DB
+  const { clearVehicleTypeOverrides, loadVehicleTypeOverrides } = await import('../src/constants/pricingCatalog.js');
+  clearVehicleTypeOverrides();
+  await loadVehicleTypeOverrides({ force: true });
+
+  const est = await api().post('/api/v1/pricing/quote').set(bearer(custTok)).send({ serviceType:'two_wheeler', pickup:{address:'Addr A, BLR',lat:12.9716,lng:77.5946}, dropoff:{address:'Addr B, BLR',lat:12.9756,lng:77.6036}, weightKg:1 });
+  expect(est.status).toBe(201);
+  expect(est.body.data.quote.pricing.baseFare).toBe(77);
+});

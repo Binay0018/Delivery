@@ -5,6 +5,7 @@ import {
   DEFAULT_SERVICE_TYPE,
   findServiceDefinition,
   listServiceDefinitions,
+  loadVehicleTypeOverrides,
   SERVICE_TYPE_IDS,
 } from '../constants/pricingCatalog.js';
 import { Quote } from '../models/quote.model.js';
@@ -248,6 +249,7 @@ export async function priceOrderInput({
  * Create a short-lived, customer-owned fare quote.
  */
 export async function estimateFare(input, { routingProvider = null, logger = console } = {}) {
+  await loadVehicleTypeOverrides().catch(() => {});
   const pickup = normalizePlace(input.pickup);
   const dropoff = normalizePlace(input.dropoff);
   const priced = await buildPricedRoute({
