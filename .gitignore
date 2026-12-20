@@ -10,6 +10,9 @@ node_modules/
 # Build and test output
 dist/
 coverage/
+playwright-report/
+test-results/
+e2e/screenshots/
 
 # Server-side backup archives (never commit dumps)
 deploy/backups/
