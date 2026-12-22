@@ -36,6 +36,8 @@ dotenv.config({ path: path.resolve(scriptDir, '../.env'), quiet: true });
 
 const TRACKABLE = new Set(['assigned', 'picked_up', 'in_transit']);
 const DEFAULT_DRIVER_PASSWORD = 'Driver@12345';
+const REFRESH_COOKIE_NAME = 'lt_refresh';
+const ACCESS_TOKEN_RETRY_CODES = new Set(['ACCESS_TOKEN_EXPIRED', 'INVALID_ACCESS_TOKEN']);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -88,10 +90,34 @@ function parseCli(argv) {
   return options;
 }
 
-async function apiRequest(baseUrl, urlPath, { method = 'GET', token, body } = {}) {
+function extractRefreshCookie(response) {
+  const setCookies =
+    typeof response.headers.getSetCookie === 'function'
+      ? response.headers.getSetCookie()
+      : (response.headers.get('set-cookie') ? [response.headers.get('set-cookie')] : []);
+
+  for (const raw of setCookies) {
+    if (!raw) continue;
+    const pair = raw.split(';', 1)[0].trim();
+    if (pair.startsWith(`${REFRESH_COOKIE_NAME}=`)) return pair;
+  }
+  return null;
+}
+
+function errorFromResponse(response, payload, urlPath) {
+  const error = new Error(
+    payload?.error?.message || `HTTP ${response.status} from ${urlPath}`,
+  );
+  error.status = response.status;
+  error.code = payload?.error?.code;
+  return error;
+}
+
+async function sendRequest(baseUrl, urlPath, { method = 'GET', token, cookie, body } = {}) {
   const headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
+  if (cookie) headers.Cookie = cookie;
 
   let response;
   try {
@@ -115,13 +141,70 @@ async function apiRequest(baseUrl, urlPath, { method = 'GET', token, body } = {}
     payload = { raw: text };
   }
 
+  return { response, payload };
+}
+
+async function refreshAccessToken(baseUrl, session) {
+  if (!session?.refreshCookie) {
+    throw new Error('Cannot refresh access token: no refresh cookie in session');
+  }
+
+  const { response, payload } = await sendRequest(baseUrl, '/api/v1/auth/refresh', {
+    method: 'POST',
+    cookie: session.refreshCookie,
+  });
+
   if (!response.ok) {
-    const error = new Error(
-      payload?.error?.message || `HTTP ${response.status} from ${urlPath}`,
+    throw errorFromResponse(response, payload, '/api/v1/auth/refresh');
+  }
+
+  const nextCookie = extractRefreshCookie(response);
+  if (nextCookie) session.refreshCookie = nextCookie;
+  session.accessToken = payload.data.accessToken;
+  console.log(
+    `[simulate] refreshed access token${session.email ? ` for ${session.email}` : ''}`,
+  );
+  return payload;
+}
+
+async function apiRequest(
+  baseUrl,
+  urlPath,
+  { method = 'GET', token, session, body, retryOnExpired = true } = {},
+) {
+  const call = () =>
+    sendRequest(baseUrl, urlPath, {
+      method,
+      body,
+      token: session?.accessToken || token,
+      // The refresh cookie is scoped to auth routes, mirroring the browser.
+      cookie: urlPath.startsWith('/api/v1/auth/') ? session?.refreshCookie : undefined,
+    });
+
+  let { response, payload } = await call();
+  const setCookie = session ? extractRefreshCookie(response) : null;
+  if (setCookie) session.refreshCookie = setCookie;
+  if (session && payload?.data?.accessToken) {
+    session.accessToken = payload.data.accessToken;
+  }
+
+  if (
+    response.status === 401 &&
+    session &&
+    retryOnExpired &&
+    ACCESS_TOKEN_RETRY_CODES.has(payload?.error?.code)
+  ) {
+    console.log(
+      `[simulate] access token ${payload.error.code === 'ACCESS_TOKEN_EXPIRED' ? 'expired' : 'rejected'} for ${session.email || 'session'}; refreshing`,
     );
-    error.status = response.status;
-    error.code = payload?.error?.code;
-    throw error;
+    await refreshAccessToken(baseUrl, session);
+    ({ response, payload } = await call());
+    const refreshedCookie = extractRefreshCookie(response);
+    if (refreshedCookie) session.refreshCookie = refreshedCookie;
+  }
+
+  if (!response.ok) {
+    throw errorFromResponse(response, payload, urlPath);
   }
 
   return payload;
@@ -176,7 +259,7 @@ async function refreshPresence(baseUrl, driver, index) {
   try {
     await apiRequest(baseUrl, '/api/v1/drivers/me/availability', {
       method: 'PATCH',
-      token: driver.accessToken,
+      session: driver,
       body: { isOnline: true, lat: DEMO_PICKUP.lat + dLat, lng: DEMO_PICKUP.lng + dLng, accuracyMeters: 10 },
     });
   } catch (error) {
@@ -185,10 +268,19 @@ async function refreshPresence(baseUrl, driver, index) {
 }
 
 async function ensureDriver(baseUrl, spec) {
+  const driver = {
+    id: null,
+    name: spec.name,
+    email: spec.email,
+    accessToken: null,
+    refreshCookie: null,
+  };
+
   let session;
   try {
     session = await apiRequest(baseUrl, '/api/v1/auth/register', {
       method: 'POST',
+      session: driver,
       body: {
         name: spec.name,
         email: spec.email,
@@ -200,20 +292,19 @@ async function ensureDriver(baseUrl, spec) {
     if (error.status !== 409) throw error;
     session = await apiRequest(baseUrl, '/api/v1/auth/login', {
       method: 'POST',
+      session: driver,
       body: { email: spec.email, password: spec.password },
     });
   }
 
-  const driver = session.data.user;
+  const user = session.data.user;
+  driver.id = user.id;
+  driver.name = user.name;
+  driver.email = user.email;
   console.log(
     `[simulate] ${driver.email} online (id=${driver.id}, Phase 2 will publish real availability)`,
   );
-  return {
-    id: driver.id,
-    name: driver.name,
-    email: driver.email,
-    accessToken: session.data.accessToken,
-  };
+  return driver;
 }
 
 async function loginAdminIfConfigured(baseUrl) {
@@ -221,12 +312,14 @@ async function loginAdminIfConfigured(baseUrl) {
   const password = process.env.SIMULATE_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD;
   if (!email || !password) return null;
 
+  const admin = { email, accessToken: null, refreshCookie: null };
   try {
-    const session = await apiRequest(baseUrl, '/api/v1/auth/login', {
+    await apiRequest(baseUrl, '/api/v1/auth/login', {
       method: 'POST',
+      session: admin,
       body: { email, password },
     });
-    return { email, accessToken: session.data.accessToken };
+    return admin;
   } catch (error) {
     console.warn(`[simulate] Admin login skipped: ${error.message}`);
     return null;
@@ -237,7 +330,7 @@ async function assignPendingOrders(baseUrl, admin, drivers) {
   if (!admin || drivers.length === 0) return 0;
 
   const response = await apiRequest(baseUrl, '/api/v1/orders?status=pending&limit=100', {
-    token: admin.accessToken,
+    session: admin,
   });
   const pending = (response.data?.orders || []).filter(
     (order) => order.status === 'pending' && !order.driver,
@@ -250,7 +343,7 @@ async function assignPendingOrders(baseUrl, admin, drivers) {
     try {
       await apiRequest(baseUrl, `/api/v1/orders/${order.id}/assign`, {
         method: 'PATCH',
-        token: admin.accessToken,
+        session: admin,
         body: { driverId: driver.id },
       });
       assigned += 1;
@@ -280,7 +373,7 @@ async function tickDriver({
   speedKph,
 }) {
   const response = await apiRequest(baseUrl, '/api/v1/orders?limit=100', {
-    token: driver.accessToken,
+    session: driver,
   });
   const orders = (response.data?.orders || []).filter((order) =>
     TRACKABLE.has(order.status),
@@ -364,7 +457,7 @@ async function tickDriver({
     try {
       await apiRequest(baseUrl, `/api/v1/orders/${order.id}/location`, {
         method: 'POST',
-        token: driver.accessToken,
+        session: driver,
         body: reading,
       });
       sent += 1;
