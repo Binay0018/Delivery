@@ -115,22 +115,27 @@ export async function recordDriverLocation({ actor, orderId, input }) {
   };
 
   // GPS plausibility guard: reject impossible jumps (do not persist/broadcast).
+  // This also applies to sub-second updates: use the real millisecond delta
+  // (flooring at 1 ms only when two snapshots share the same timestamp) so
+  // rapid impossible jumps cannot bypass the check.
   const previous = await DriverLocation.findOne({ driver: actor._id }).lean();
   if (previous?.location?.coordinates && previous.updatedAt) {
     const prevAt = new Date(previous.updatedAt);
-    const deltaSeconds = (recordedAt.getTime() - prevAt.getTime()) / 1000;
-    const ageSeconds = deltaSeconds;
-    const prevIsFreshEnough = ageSeconds <= 10 * 60;
-    if (prevIsFreshEnough && deltaSeconds >= 1) {
+    const deltaMs = recordedAt.getTime() - prevAt.getTime();
+    const deltaSeconds = deltaMs / 1000;
+    const effectiveDeltaSeconds = (deltaMs > 0 ? deltaMs : 1) / 1000;
+    const prevIsFreshEnough = deltaSeconds <= 10 * 60;
+    if (prevIsFreshEnough) {
       const [prevLng, prevLat] = previous.location.coordinates;
       const distanceMeters = haversineMeters({ lat: prevLat, lng: prevLng }, { lat: input.lat, lng: input.lng });
-      const speedKph = (distanceMeters / 1000) / (deltaSeconds / 3600);
+      const speedKph = (distanceMeters / 1000) / (effectiveDeltaSeconds / 3600);
       if (speedKph > env.MAX_PLAUSIBLE_SPEED_KPH) {
         rejectedPlausibilityCount += 1;
+        const reportedDeltaSeconds = Number(deltaSeconds.toFixed(3));
         console.warn('[location] rejected implausible ping', {
           driverId: actor._id.toString(),
           distanceMeters: Math.round(distanceMeters),
-          deltaSeconds: Math.round(deltaSeconds),
+          deltaSeconds: reportedDeltaSeconds,
           speedKph: Math.round(speedKph),
           maxKph: env.MAX_PLAUSIBLE_SPEED_KPH,
           rejectedPlausibilityCount,
@@ -139,7 +144,7 @@ export async function recordDriverLocation({ actor, orderId, input }) {
           speedKph: Math.round(speedKph),
           maxKph: env.MAX_PLAUSIBLE_SPEED_KPH,
           distanceMeters: Math.round(distanceMeters),
-          deltaSeconds: Math.round(deltaSeconds),
+          deltaSeconds: reportedDeltaSeconds,
         });
       }
     }

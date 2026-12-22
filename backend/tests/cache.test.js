@@ -2,6 +2,7 @@ import { jest } from '@jest/globals';
 import bcrypt from 'bcryptjs';
 import { ORDER_STATUS } from '../src/constants/orderStatus.js';
 import { ROLES } from '../src/constants/roles.js';
+import { DriverLocation } from '../src/models/driverLocation.model.js';
 import { LocationPing } from '../src/models/locationPing.model.js';
 import { Order } from '../src/models/order.model.js';
 import { User } from '../src/models/user.model.js';
@@ -179,6 +180,14 @@ describe('Cache-aside reads', () => {
 
     // Wait a tick so the next server-assigned recordedAt is strictly newer.
     await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // The follow-up ping is ~44 km away; make the previous snapshot stale
+    // (>10 min) so this cache-invalidation test does not assert GPS speed.
+    await DriverLocation.updateOne(
+      { driver: driver._id },
+      { $set: { updatedAt: new Date(Date.now() - 11 * 60 * 1000) } },
+      { timestamps: false },
+    );
 
     // A real ping through the service invalidates the cache.
     const latestPing = await postLocation(tokens.driver, order.id, {

@@ -772,6 +772,14 @@ describe('Location REST endpoints', () => {
     });
     expect(firstLocation.recordedAt).toEqual(expect.any(String));
 
+    // The second ping is a realistic drive later: backdate the stored snapshot
+    // so the ~2.5 km move passes the GPS plausibility guard.
+    await DriverLocation.updateOne(
+      { driver: driver._id },
+      { $set: { updatedAt: new Date(Date.now() - 120 * 1000) } },
+      { timestamps: false },
+    );
+
     const second = await postLocation(tokens.driver, order.id, {
       lat: 12.99,
       lng: 77.61,
@@ -888,6 +896,12 @@ describe('Location REST endpoints', () => {
     await assignDriver(tokens.admin, orderTwo.id, otherDriver._id);
 
     expect((await postLocation(tokens.driver, orderOne.id, reading({ lat: 12.9, lng: 77.5 }))).status).toBe(201);
+    // Backdate the snapshot so the ~7.8 km follow-up ping models plausible elapsed travel.
+    await DriverLocation.updateOne(
+      { driver: driver._id },
+      { $set: { updatedAt: new Date(Date.now() - 5 * 60 * 1000) } },
+      { timestamps: false },
+    );
     expect(
       (await postLocation(tokens.driver, orderOne.id, reading({ lat: 12.95, lng: 77.55 }))).status,
     ).toBe(201);
