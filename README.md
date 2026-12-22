@@ -27,29 +27,26 @@ Customers book a delivery with an upfront, server-calculated fare. Drivers recei
 ### Admin: live fleet map
 Online drivers by vehicle type and active orders, refreshed every 15 seconds and on real-time events.
 
-<<<<<<< HEAD
+
 ![Admin live map](screenshots/admin-live-map.png)
-=======
-![Admin live map](docs/screenshots/admin-live-map.png)
->>>>>>> 1ed99b9a1921431dde1b817e97ce824b3fd82f9b
+
+
+
 
 ### Customer: book a delivery
 Search pickup and dropoff, or use your current location.
 
-<<<<<<< HEAD
+
 ![Customer booking](screenshots/customer-booking.png)
-=======
-![Customer booking](docs/screenshots/customer-booking.png)
->>>>>>> 1ed99b9a1921431dde1b817e97ce824b3fd82f9b
+
+
+
 
 ### Driver: dashboard and wallet
 Go online for offers, request payouts and complete the vehicle profile.
 
-<<<<<<< HEAD
 ![Driver dashboard](screenshots/driver-dashboard.png)
-=======
-![Driver dashboard](docs/screenshots/driver-dashboard.png)
->>>>>>> 1ed99b9a1921431dde1b817e97ce824b3fd82f9b
+
 
 ## ✨ Features
 
