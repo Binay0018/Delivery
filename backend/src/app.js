@@ -2,7 +2,7 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
-import { DEV_CORS_ORIGINS, env } from './config/env.js';
+import { env, isCorsOriginAllowed } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware.js';
 import apiRoutes from './routes/index.js';
 import { registerNotificationListeners } from './services/notification.service.js';
@@ -23,18 +23,12 @@ if (env.TRUST_PROXY) {
 app.use(helmet());
 
 // CORS: allow only configured frontend origins and allow cookies.
-// In development the local Vite origins always work, even when CORS_ORIGINS
-// is set in .env (add LAN IPs to CORS_ORIGINS and VITE_API_URL to match).
-const allowedOrigins = new Set([
-  ...(env.NODE_ENV === 'production' ? [] : DEV_CORS_ORIGINS),
-  ...env.CORS_ORIGINS,
-]);
-
+// In development, localhost and RFC-1918 LAN Vite origins are also allowed.
 app.use(
   cors({
     origin(origin, callback) {
       // No Origin header: curl, Postman, server-to-server, health checks.
-      if (!origin || allowedOrigins.has(origin)) {
+      if (isCorsOriginAllowed(origin)) {
         return callback(null, true);
       }
       return callback(

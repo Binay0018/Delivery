@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { validateEnv } from '../src/config/env.js';
+import { isCorsOriginAllowed, validateEnv } from '../src/config/env.js';
 import { User } from '../src/models/user.model.js';
 import { clearTestDb, connectTestDb, disconnectTestDb } from './helpers/db.js';
 import { DEFAULT_PASSWORD, api } from './helpers/http.js';
@@ -228,5 +228,16 @@ describe('Production CORS defaults', () => {
       allowOrigin: null,
       code: 'CORS_ORIGIN_DENIED',
     });
+  });
+
+  test('isCorsOriginAllowed allows private LAN Vite origins only in development', () => {
+    const devEnv = validateEnv({ ...productionBase, NODE_ENV: 'development', CORS_ORIGINS: 'http://localhost:5173' });
+    const prodEnv = validateEnv({ ...productionBase, NODE_ENV: 'production', CORS_ORIGINS: 'https://app.bhejodost.example' });
+
+    expect(isCorsOriginAllowed('http://192.168.56.1:5173', devEnv)).toBe(true);
+    expect(isCorsOriginAllowed('http://192.168.0.100:5175', devEnv)).toBe(true);
+    expect(isCorsOriginAllowed('http://10.0.0.12:5174', devEnv)).toBe(true);
+    expect(isCorsOriginAllowed('http://evil.example:5173', devEnv)).toBe(false);
+    expect(isCorsOriginAllowed('http://192.168.56.1:5173', prodEnv)).toBe(false);
   });
 });

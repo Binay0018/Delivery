@@ -92,6 +92,24 @@ export const DEV_CORS_ORIGINS = Object.freeze([
   'http://127.0.0.1:5175',
 ]);
 
+// Matches RFC-1918 private LAN IPv4 addresses on the local Vite dev ports so
+// opening any "Network:" URL printed by Vite works in development without
+// failing CORS. Never enabled in production or test.
+const DEV_LAN_ORIGIN_RE =
+  /^http:\/\/(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}):(?:5173|5174|5175)$/;
+
+export function isCorsOriginAllowed(origin, runtimeEnv = env) {
+  if (!origin) return true;
+  if (runtimeEnv.CORS_ORIGINS.includes(origin)) return true;
+  if (runtimeEnv.NODE_ENV !== 'production' && DEV_CORS_ORIGINS.includes(origin)) {
+    return true;
+  }
+  if (runtimeEnv.NODE_ENV === 'development' && DEV_LAN_ORIGIN_RE.test(origin)) {
+    return true;
+  }
+  return false;
+}
+
 const parseCorsOrigins = (value) =>
   value
     .split(',')

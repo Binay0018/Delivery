@@ -9,6 +9,11 @@ import { PaymentEvent } from '../models/paymentEvent.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import { idOf, sameId } from '../utils/ids.js';
 import { rupeesToPaise } from '../utils/money.js';
+import { deleteKey } from './cache.service.js';
+
+async function invalidateOrderDetailCache(orderId) {
+  await deleteKey(`order:detail:${idOf(orderId)}`);
+}
 
 function signMock(payload, secret = env.PAYMENT_WEBHOOK_SECRET) {
   return crypto.createHmac('sha256', secret).update(payload).digest('hex');
@@ -76,6 +81,7 @@ async function syncOrderPaymentSummary(order, payment) {
     refundRef: payment.providerRefundId || null,
   };
   await order.save();
+  await invalidateOrderDetailCache(order._id);
 }
 
 export async function createOrderPayment({ actor, orderId, method = 'online' }) {
@@ -133,12 +139,13 @@ export async function createOrderPayment({ actor, orderId, method = 'online' }) 
 }
 
 export function buildMockCheckout({ payment }) {
+  const paymentId = String(payment?._id ?? payment?.id ?? '');
   return {
-    paymentId: String(payment._id),
+    paymentId,
     providerOrderId: payment.providerOrderId,
     amountPaise: payment.amountPaise,
     currency: payment.currency,
-    checkoutUrl: `/mock-checkout/${payment._id}`,
+    checkoutUrl: `/mock-checkout/${paymentId}`,
   };
 }
 
@@ -227,6 +234,7 @@ export async function processWebhook({ provider, rawBody, signature, parsedBody 
       order.payment.providerRef = finalPayment.providerPaymentId || finalPayment.providerOrderId;
       order.payment.paidAt = order.payment.paidAt || new Date();
       await order.save();
+      await invalidateOrderDetailCache(order._id);
     }
     // Settle any outstanding COD cancellation dues for this customer once an online payment is paid.
     try {

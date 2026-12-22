@@ -52,6 +52,15 @@ export const authRateLimiter = createRateLimiter({
   message: 'Too many authentication attempts. Please try again later.',
 });
 
+// Separate bucket for silent session-restore refreshes so page reloads across
+// the customer, driver, and admin apps do not exhaust the login brute-force limit.
+export const refreshRateLimiter = createRateLimiter({
+  name: 'auth-refresh',
+  windowSeconds: env.AUTH_RATE_LIMIT_WINDOW_SECONDS,
+  max: Math.max(env.AUTH_RATE_LIMIT_MAX * 3, 60),
+  message: 'Too many session refresh attempts. Please try again later.',
+});
+
 // GPS flooding protection, keyed by driver id (shared by REST and Socket.IO).
 export const locationRateLimiter = createRateLimiter({
   name: 'location',

@@ -1,6 +1,6 @@
 import { createAdapter } from '@socket.io/redis-adapter';
 import { Server } from 'socket.io';
-import { env } from '../config/env.js';
+import { env, isCorsOriginAllowed } from '../config/env.js';
 import { ROLES } from '../constants/roles.js';
 import {
   DRIVER_EVENT_NAMES,
@@ -302,7 +302,12 @@ export async function initSocketServer(httpServer, { redisClient = null } = {}) 
   const io = new Server(httpServer, {
     serveClient: false,
     cors: {
-      origin: env.CORS_ORIGINS,
+      origin(origin, callback) {
+        if (isCorsOriginAllowed(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error(`Origin "${origin}" is not allowed by CORS`));
+      },
       credentials: true,
       methods: ['GET', 'POST'],
     },
@@ -399,7 +404,7 @@ export async function initSocketServer(httpServer, { redisClient = null } = {}) 
       try {
         const input = driverAvailabilitySchema.parse(payload ?? {});
 
-        const limit = await consumeLocationRateLimit(user._id);
+        const limit = await consumeLocationRateLimit(socket.user._id);
         if (!limit.allowed) {
           const retryAfterSeconds = Math.max(
             1,
@@ -412,7 +417,7 @@ export async function initSocketServer(httpServer, { redisClient = null } = {}) 
           );
         }
 
-        const profile = await updateDriverAvailability({ actor: user, input });
+        const profile = await updateDriverAvailability({ actor: socket.user, input });
         respond({ ok: true, data: { profile } });
       } catch (error) {
         handleSocketError(respond, error);

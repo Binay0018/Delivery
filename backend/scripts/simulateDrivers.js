@@ -7,21 +7,28 @@
  *   availability endpoint/socket event; Phase 0 logs the online state).
  * - Optionally assigns pending orders round-robin when admin credentials are
  *   configured (`--auto-assign`).
+ * - Optionally accepts pending delivery offers after 3 seconds and advances
+ *   accepted orders through pickup and delivery via the real driver flow where
+ *   possible and the OTP-less admin override for OTP-gated steps
+ *   (`--auto-accept`, off by default).
  * - Moves each assigned driver along the pickup -> dropoff route and posts
  *   the same REST location updates that the driver app sends.
  *
  * Usage:
  *   npm run simulate:drivers
  *   npm run simulate:drivers -- --once --auto-assign
+ *   npm run simulate:drivers -- --auto-accept
  *   npm run simulate:drivers -- --ticks=10 --interval-ms=1000
  *
  * Environment:
  *   SIMULATE_API_URL            default http://localhost:4000
  *   SIMULATE_DRIVER_COUNT       default 2
  *   SIMULATE_DRIVER_EMAILS      comma-separated override (driver1@bhejodost.dev,...)
+ *   SIMULATE_USE_SEED_DRIVERS   use driver1..N@bhejodost.com demo accounts
  *   SIMULATE_DRIVER_PASSWORD    default Driver@12345
  *   SIMULATE_ADMIN_EMAIL / SIMULATE_ADMIN_PASSWORD
  *   SIMULATE_AUTO_ASSIGN=true   optional round-robin assignment of pending orders
+ *   SIMULATE_AUTO_ACCEPT=true   same as --auto-accept (default false)
  *   SIMULATE_INTERVAL_MS        default 2000
  *   SIMULATE_SPEED_KPH          default 25
  *   SIMULATE_MAX_TICKS          default 0 (run until interrupted)
@@ -38,6 +45,7 @@ const TRACKABLE = new Set(['assigned', 'picked_up', 'in_transit']);
 const DEFAULT_DRIVER_PASSWORD = 'Driver@12345';
 const REFRESH_COOKIE_NAME = 'lt_refresh';
 const ACCESS_TOKEN_RETRY_CODES = new Set(['ACCESS_TOKEN_EXPIRED', 'INVALID_ACCESS_TOKEN']);
+const AUTO_ACCEPT_DELAY_MS = 3000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -47,6 +55,8 @@ function printHelp() {
 Options:
   --once              Run one tick, then exit.
   --auto-assign       Assign pending orders round-robin using admin credentials.
+  --auto-accept       Accept pending offers after 3s and advance pickup/delivery
+                      (OTP steps use the logged admin override). Off by default.
   --ticks=N           Stop after N ticks (default: run until Ctrl+C).
   --interval-ms=N     Delay between ticks (default: 2000).
   --speed-kph=N       Simulated driving speed (default: 25).
@@ -54,9 +64,10 @@ Options:
 
 Environment overrides:
   SIMULATE_API_URL, SIMULATE_DRIVER_COUNT, SIMULATE_DRIVER_EMAILS,
-  SIMULATE_DRIVER_PASSWORD, SIMULATE_ADMIN_EMAIL, SIMULATE_ADMIN_PASSWORD,
-  SIMULATE_AUTO_ASSIGN, SIMULATE_INTERVAL_MS, SIMULATE_SPEED_KPH,
-  SIMULATE_MAX_TICKS
+  SIMULATE_USE_SEED_DRIVERS, SIMULATE_DRIVER_PASSWORD,
+  SIMULATE_ADMIN_EMAIL, SIMULATE_ADMIN_PASSWORD,
+  SIMULATE_AUTO_ASSIGN, SIMULATE_AUTO_ACCEPT, SIMULATE_INTERVAL_MS,
+  SIMULATE_SPEED_KPH, SIMULATE_MAX_TICKS
 
 Demo driver accounts (created on first run if missing):
   driver1@bhejodost.dev / Driver@12345
@@ -67,6 +78,7 @@ function parseCli(argv) {
   const options = {
     once: false,
     autoAssign: false,
+    autoAccept: false,
     help: false,
     ticks: null,
     intervalMs: null,
@@ -77,6 +89,7 @@ function parseCli(argv) {
     if (arg === '--help' || arg === '-h') options.help = true;
     else if (arg === '--once') options.once = true;
     else if (arg === '--auto-assign') options.autoAssign = true;
+    else if (arg === '--auto-accept') options.autoAccept = true;
     else if (arg.startsWith('--ticks=')) options.ticks = Number(arg.slice('--ticks='.length));
     else if (arg.startsWith('--interval-ms=')) {
       options.intervalMs = Number(arg.slice('--interval-ms='.length));
@@ -246,6 +259,23 @@ function buildDriverSpecs() {
   }));
 }
 
+async function withStartupRetry(label, fn, { attempts = 15, delayMs = 1000 } = {}) {
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      if (attempt >= attempts) break;
+      console.warn(
+        `[simulate] ${label} failed (attempt ${attempt}/${attempts}): ${error.message}; retrying in ${delayMs} ms`,
+      );
+      await sleep(delayMs);
+    }
+  }
+  throw lastError;
+}
+
 async function refreshPresence(baseUrl, driver, index) {
   // Spread drivers slightly around demo pickup so they remain within 2km and keep locationUpdatedAt fresh.
   const offsets = [
@@ -307,9 +337,15 @@ async function ensureDriver(baseUrl, spec) {
   return driver;
 }
 
-async function loginAdminIfConfigured(baseUrl) {
-  const email = process.env.SIMULATE_ADMIN_EMAIL || process.env.ADMIN_EMAIL;
-  const password = process.env.SIMULATE_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD;
+async function loginAdminIfConfigured(baseUrl, { useDemoDefaults = false } = {}) {
+  const email =
+    process.env.SIMULATE_ADMIN_EMAIL ||
+    process.env.ADMIN_EMAIL ||
+    (useDemoDefaults ? 'admin@bhejodost.com' : '');
+  const password =
+    process.env.SIMULATE_ADMIN_PASSWORD ||
+    process.env.ADMIN_PASSWORD ||
+    (useDemoDefaults ? 'Password123' : '');
   if (!email || !password) return null;
 
   const admin = { email, accessToken: null, refreshCookie: null };
@@ -361,6 +397,58 @@ async function assignPendingOrders(baseUrl, admin, drivers) {
   return assigned;
 }
 
+async function acceptEligibleOffers({ baseUrl, driver, autoAcceptDelayMs }) {
+  const payload = await apiRequest(baseUrl, '/api/v1/drivers/me/offers?status=pending', {
+    session: driver,
+  });
+  const offers = payload.data?.offers || [];
+  let accepted = 0;
+
+  for (const offer of offers) {
+    const offerId = offer.id || offer._id;
+    const createdAt = new Date(offer.createdAt || 0).getTime();
+    if (!offerId || !Number.isFinite(createdAt) || Date.now() - createdAt < autoAcceptDelayMs) {
+      continue;
+    }
+
+    try {
+      await apiRequest(baseUrl, `/api/v1/drivers/me/offers/${offerId}/accept`, {
+        method: 'POST',
+        session: driver,
+      });
+      accepted += 1;
+      console.log(
+        `[simulate] ${driver.email} auto-accepted offer ${offerId} for order ${offer.order?.orderNumber || 'unknown'}`,
+      );
+    } catch (error) {
+      console.warn(`[simulate] auto-accept offer ${offerId} failed: ${error.message}`);
+    }
+  }
+
+  return accepted;
+}
+
+async function adminAdvanceOrderStatus(baseUrl, admin, order, toStatus, reason) {
+  try {
+    const payload = await apiRequest(baseUrl, `/api/v1/orders/${order.id}/status`, {
+      method: 'PATCH',
+      session: admin,
+      body: {
+        status: toStatus,
+        adminOverrideReason: reason,
+        note: `Simulator auto-accept ${toStatus}`,
+      },
+    });
+    console.log(`[simulate] admin override order ${order.orderNumber} -> ${toStatus}`);
+    return payload.data?.order || null;
+  } catch (error) {
+    console.warn(
+      `[simulate] admin override ${toStatus} for ${order.orderNumber} failed: ${error.message}`,
+    );
+    return null;
+  }
+}
+
 /**
  * One simulation tick for one driver: fetch assigned orders and send the next
  * plausible location ping along each active route.
@@ -371,6 +459,9 @@ async function tickDriver({
   state,
   intervalSeconds,
   speedKph,
+  admin = null,
+  autoAccept = false,
+  autoAcceptDelayMs = AUTO_ACCEPT_DELAY_MS,
 }) {
   const response = await apiRequest(baseUrl, '/api/v1/orders?limit=100', {
     session: driver,
@@ -405,7 +496,16 @@ async function tickDriver({
       distance: 0,
       lastStatus: null,
       atDestination: false,
+      atPickupSent: false,
+      assignedAt: null,
+      inTransitAt: null,
+      waitingPaymentLogged: false,
     };
+    if (orderState.assignedAt === undefined) orderState.assignedAt = null;
+    if (orderState.inTransitAt === undefined) orderState.inTransitAt = null;
+    if (orderState.waitingPaymentLogged === undefined) orderState.waitingPaymentLogged = false;
+    if (orderState.atPickupSent === undefined) orderState.atPickupSent = false;
+    if (orderState.atDestinationSent === undefined) orderState.atDestinationSent = false;
 
     if (orderState.lastStatus !== order.status) {
       orderState.lastStatus = order.status;
@@ -417,32 +517,26 @@ async function tickDriver({
     }
 
     const total = haversineMeters(pickup, dropoff);
-    let reading;
+    let reading = null;
 
     if (order.status === 'assigned') {
       // Wait at the pickup point until the driver marks the order picked up.
-      if (orderState.atPickupSent) {
-        state.set(key, orderState);
-        continue;
+      if (!orderState.atPickupSent) {
+        orderState.atPickupSent = true;
+        reading = {
+          lat: pickup.lat,
+          lng: pickup.lng,
+          accuracyMeters: 8,
+          heading: Number(bearingDegrees(pickup, dropoff).toFixed(1)),
+          speedKph: 0,
+        };
       }
-      orderState.atPickupSent = true;
-      reading = {
-        lat: pickup.lat,
-        lng: pickup.lng,
-        accuracyMeters: 8,
-        heading: Number(bearingDegrees(pickup, dropoff).toFixed(1)),
-        speedKph: 0,
-      };
-    } else {
+    } else if (!(orderState.atDestination && orderState.atDestinationSent)) {
       const stepMeters = (speedKph * 1000 * intervalSeconds) / 3600;
       orderState.distance = Math.min(total, orderState.distance + stepMeters);
       const progress = advanceAlongRoute(pickup, dropoff, orderState.distance);
       orderState.atDestination = progress.reached;
 
-      if (orderState.atDestination && orderState.atDestinationSent) {
-        state.set(key, orderState);
-        continue;
-      }
       if (orderState.atDestination) orderState.atDestinationSent = true;
 
       reading = {
@@ -454,28 +548,86 @@ async function tickDriver({
       };
     }
 
-    try {
-      await apiRequest(baseUrl, `/api/v1/orders/${order.id}/location`, {
-        method: 'POST',
-        session: driver,
-        body: reading,
-      });
-      sent += 1;
-      state.set(key, orderState);
+    if (reading) {
+      try {
+        await apiRequest(baseUrl, `/api/v1/orders/${order.id}/location`, {
+          method: 'POST',
+          session: driver,
+          body: reading,
+        });
+        sent += 1;
 
-      if (order.status !== 'assigned') {
-        const remaining = Math.max(0, total - orderState.distance);
-        console.log(
-          `[simulate] ${driver.email} -> ${order.orderNumber} ` +
-            `(${reading.lat.toFixed(5)}, ${reading.lng.toFixed(5)}) ` +
-            `${Math.round(remaining)} m remaining`,
+        if (order.status !== 'assigned') {
+          const remaining = Math.max(0, total - orderState.distance);
+          console.log(
+            `[simulate] ${driver.email} -> ${order.orderNumber} ` +
+              `(${reading.lat.toFixed(5)}, ${reading.lng.toFixed(5)}) ` +
+              `${Math.round(remaining)} m remaining`,
+          );
+        }
+      } catch (error) {
+        console.warn(
+          `[simulate] location update for ${order.orderNumber} failed: ${error.message}`,
         );
       }
-    } catch (error) {
-      console.warn(
-        `[simulate] location update for ${order.orderNumber} failed: ${error.message}`,
-      );
     }
+
+    if (autoAccept && admin) {
+      if (order.status === 'assigned') {
+        if (!orderState.assignedAt) orderState.assignedAt = Date.now();
+        if (Date.now() - orderState.assignedAt >= autoAcceptDelayMs) {
+          const updated = await adminAdvanceOrderStatus(
+            baseUrl,
+            admin,
+            order,
+            'picked_up',
+            'Simulator auto-accept pickup (OTP-less admin override)',
+          );
+          if (updated) orderState.lastStatus = 'picked_up';
+        }
+      } else if (order.status === 'picked_up') {
+        try {
+          await apiRequest(baseUrl, `/api/v1/orders/${order.id}/status`, {
+            method: 'PATCH',
+            session: driver,
+            body: {
+              status: 'in_transit',
+              note: 'Simulator auto-accept moving to dropoff',
+            },
+          });
+          orderState.lastStatus = 'in_transit';
+          orderState.inTransitAt = Date.now();
+          console.log(
+            `[simulate] ${driver.email} marked order ${order.orderNumber} in transit (real driver flow)`,
+          );
+        } catch (error) {
+          console.warn(
+            `[simulate] in-transit update for ${order.orderNumber} failed: ${error.message}`,
+          );
+        }
+      } else if (order.status === 'in_transit') {
+        if (!orderState.inTransitAt) orderState.inTransitAt = Date.now();
+        const method = order.payment?.method || 'cod';
+        const paymentReady = method !== 'online' || order.payment?.status === 'paid';
+        if (paymentReady && Date.now() - orderState.inTransitAt >= autoAcceptDelayMs) {
+          const updated = await adminAdvanceOrderStatus(
+            baseUrl,
+            admin,
+            order,
+            'delivered',
+            'Simulator auto-accept delivery (OTP-less admin override)',
+          );
+          if (updated) orderState.lastStatus = 'delivered';
+        } else if (!paymentReady && !orderState.waitingPaymentLogged) {
+          orderState.waitingPaymentLogged = true;
+          console.log(
+            `[simulate] waiting for online payment before delivering ${order.orderNumber}`,
+          );
+        }
+      }
+    }
+
+    state.set(key, orderState);
   }
 
   // Drop state for orders no longer in the active list.
@@ -509,6 +661,7 @@ async function main() {
   const speedKph = cli.speedKph ?? envNumber('SIMULATE_SPEED_KPH', 25);
   const once = cli.once || process.env.SIMULATE_ONCE === 'true';
   const autoAssign = cli.autoAssign || process.env.SIMULATE_AUTO_ASSIGN === 'true';
+  const autoAccept = cli.autoAccept || process.env.SIMULATE_AUTO_ACCEPT === 'true';
   const requestedTicks = cli.ticks ?? envNumber('SIMULATE_MAX_TICKS', 0);
 
   if (!Number.isFinite(intervalMs) || intervalMs < 100) {
@@ -520,12 +673,15 @@ async function main() {
 
   console.log(
     `[simulate] API ${baseUrl} | speed ${speedKph} km/h | tick ${intervalMs} ms` +
-      `${once ? ' | once' : ''}${autoAssign ? ' | auto-assign' : ''}`,
+      `${once ? ' | once' : ''}${autoAssign ? ' | auto-assign' : ''}` +
+      `${autoAccept ? ` | auto-accept (${AUTO_ACCEPT_DELAY_MS} ms)` : ''}`,
   );
 
   const drivers = [];
   for (const spec of buildDriverSpecs()) {
-    drivers.push(await ensureDriver(baseUrl, spec));
+    drivers.push(
+      await withStartupRetry(`driver login for ${spec.email}`, () => ensureDriver(baseUrl, spec)),
+    );
   }
 
   // Keep seeded/demo drivers online and fresh so dispatch can match new orders.
@@ -535,18 +691,20 @@ async function main() {
   console.log(`[simulate] refreshed presence for ${drivers.length} driver(s)`);
 
   let admin = null;
-  if (autoAssign) {
-    admin = await loginAdminIfConfigured(baseUrl);
+  if (autoAssign || autoAccept) {
+    admin = await withStartupRetry('admin login', () =>
+      loginAdminIfConfigured(baseUrl, { useDemoDefaults: autoAccept }),
+    );
     if (!admin) {
       console.warn(
-        '[simulate] --auto-assign needs SIMULATE_ADMIN_EMAIL/SIMULATE_ADMIN_PASSWORD (or ADMIN_EMAIL/ADMIN_PASSWORD)',
+        '[simulate] --auto-assign/--auto-accept needs SIMULATE_ADMIN_EMAIL/SIMULATE_ADMIN_PASSWORD (or ADMIN_EMAIL/ADMIN_PASSWORD)',
       );
-    } else {
+    } else if (autoAssign) {
       await assignPendingOrders(baseUrl, admin, drivers);
     }
   } else {
     console.log(
-      '[simulate] assign orders to these driver IDs from the admin UI/API, or pass --auto-assign with admin credentials.',
+      '[simulate] assign orders to these driver IDs from the admin UI/API, or pass --auto-assign/--auto-accept with admin credentials.',
     );
   }
 
@@ -583,12 +741,22 @@ async function main() {
     for (const driver of drivers) {
       if (stopping) break;
       try {
+        if (autoAccept) {
+          await acceptEligibleOffers({
+            baseUrl,
+            driver,
+            autoAcceptDelayMs: AUTO_ACCEPT_DELAY_MS,
+          });
+        }
         const result = await tickDriver({
           baseUrl,
           driver,
           state,
           intervalSeconds,
           speedKph,
+          admin,
+          autoAccept,
+          autoAcceptDelayMs: AUTO_ACCEPT_DELAY_MS,
         });
         totalSent += result.sent;
       } catch (error) {
