@@ -54,6 +54,7 @@ export function useLocationSharing({ socket, orderId, active }) {
   const [lastSentLocation, setLastSentLocation] = useState(null);
   const inFlightRef = useRef(false);
   const lastSentAtRef = useRef(0);
+  const errorCodeRef = useRef(null);
 
   const supported = typeof navigator !== 'undefined' && 'geolocation' in navigator;
 
@@ -65,6 +66,7 @@ export function useLocationSharing({ socket, orderId, active }) {
     setLastSentLocation(null);
     setError('');
     setErrorCode(null);
+    errorCodeRef.current = null;
     setSending(false);
     lastSentAtRef.current = 0;
   }, [orderId]);
@@ -76,6 +78,7 @@ export function useLocationSharing({ socket, orderId, active }) {
   const start = useCallback(() => {
     setError('');
     setErrorCode(null);
+    errorCodeRef.current = null;
     setSharing(true);
   }, []);
 
@@ -157,6 +160,11 @@ export function useLocationSharing({ socket, orderId, active }) {
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
         if (stopped) return;
+        if (errorCodeRef.current != null) {
+          errorCodeRef.current = null;
+          setErrorCode(null);
+          setError('');
+        }
         setPosition({
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
@@ -169,7 +177,9 @@ export function useLocationSharing({ socket, orderId, active }) {
       (geoError) => {
         if (stopped) return;
         setError(geolocationErrorMessage(geoError));
-        setErrorCode(typeof geoError?.code === 'number' ? geoError.code : null);
+        const code = typeof geoError?.code === 'number' ? geoError.code : null;
+        errorCodeRef.current = code;
+        setErrorCode(code);
         if (geoError?.code === 1) setSharing(false);
       },
       {

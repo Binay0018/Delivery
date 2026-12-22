@@ -105,7 +105,7 @@ export default function OrdersPage() {
   const loadWallet = useCallback(async () => {
     try {
       const res = await api.get('/api/v1/drivers/me/wallet');
-      setWallet(res.data?.data || { balancePaise: 0, entries: [] });
+      setWallet(res.data || { balancePaise: 0, entries: [] });
     } catch {}
   }, []);
 
@@ -298,7 +298,7 @@ export default function OrdersPage() {
 
       <section className="card">
         <p className="eyebrow">Wallet</p>
-        <h2>Balance: ?{((wallet.balancePaise || 0) / 100).toFixed(2)}</h2>
+        <h2>Balance: ₹{((wallet.balancePaise || 0) / 100).toFixed(2)}</h2>
         <form className="form-inline" onSubmit={handlePayoutRequest} style={{ marginTop: 12, display: 'flex', gap: 8, alignItems: 'end', flexWrap: 'wrap' }}>
           <label className="field" style={{ minWidth: 180 }}>
             <span>Payout amount (INR)</span>
@@ -313,7 +313,7 @@ export default function OrdersPage() {
               {(wallet.entries || []).slice(0, 10).map((e) => (
                 <li key={e._id} className="list-row">
                   <span>{e.type}</span>
-                  <span>{e.amountPaise >= 0 ? '+' : ''}?{(e.amountPaise/100).toFixed(2)}</span>
+                  <span>{e.amountPaise >= 0 ? '+' : ''}₹{(e.amountPaise/100).toFixed(2)}</span>
                   <span className="muted">{e.note || ''}</span>
                 </li>
               ))}

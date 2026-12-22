@@ -14,14 +14,14 @@ export default function Layout({
   const isDriver = user?.role === 'driver';
   const navItems = isDriver
     ? [
-        { to: '/', label: 'Jobs', end: true, icon: '?' },
-        { to: '/wallet', label: 'Wallet', icon: '?' },
-        { to: '/profile', label: 'Profile', icon: '?' },
+        { to: '/', label: 'Jobs', end: true, icon: '\u25A4' },
+        { to: '/wallet', label: 'Wallet', icon: '\u25AD' },
+        { to: '/profile', label: 'Profile', icon: '\u25C9' },
       ]
     : [
-        { to: '/orders/new', label: 'Book', icon: '+' },
-        { to: '/', label: 'Orders', end: true, icon: '=' },
-        { to: '/profile', label: 'Profile', icon: '?' },
+        { to: '/orders/new', label: 'Book', icon: '\uFF0B' },
+        { to: '/', label: 'Orders', end: true, icon: '\u2630' },
+        { to: '/profile', label: 'Profile', icon: '\u25C9' },
       ];
 
   return (

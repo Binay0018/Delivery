@@ -3,7 +3,7 @@ import { api, describeApiError } from '@shared/api.js';
 import { useToast } from '../App.jsx';
 import { Badge, ConfirmDialog, EmptyState, ErrorState, Modal, SkeletonRows, btnPrimary, btnSecondary, inputStyle, thStyle, tdStyle } from '../components/ui.jsx';
 
-const money = (paise) => `?${((Number(paise)||0)/100).toFixed(2)}`;
+const money = (paise) => `₹${((Number(paise)||0)/100).toFixed(2)}`;
 const fmt = (v) => { if(!v) return ''; const d=new Date(v); return Number.isNaN(d.getTime())?'':d.toLocaleString(); };
 
 export function refundableAmount(p) {
@@ -43,8 +43,8 @@ function PaymentsTab({ push }) {
       if (f.from) qs.set('from', new Date(f.from).toISOString());
       if (f.to) { const d=new Date(f.to); d.setHours(23,59,59,999); qs.set('to', d.toISOString()); }
       const res = await api.get(`/api/v1/admin/payments?${qs.toString()}`);
-      setRows(res.data?.data?.payments || []);
-      setMeta(res.data?.meta || {total:0,page:1,totalPages:1});
+      setRows(res.data?.payments || []);
+      setMeta(res.meta || {total:0,page:1,totalPages:1});
     } catch(e){ setError(describeApiError(e)); } finally { setLoading(false); }
   }, [filters]);
   useEffect(()=>{ load(1, filters); }, [filters, load]);
@@ -114,8 +114,8 @@ function PayoutsTab({ push }) {
     setLoading(true); setError('');
     try {
       const res = await api.get(`/api/v1/admin/payouts?page=${page}&limit=20`);
-      setRows(res.data?.data?.payouts || []);
-      setMeta(res.data?.meta || {total:0,page:1,totalPages:1});
+      setRows(res.data?.payouts || []);
+      setMeta(res.meta || {total:0,page:1,totalPages:1});
     } catch(e){ setError(describeApiError(e)); } finally { setLoading(false); }
   }, []);
   useEffect(()=>{ load(1); }, [load]);
@@ -138,9 +138,9 @@ function PayoutsTab({ push }) {
               <tr key={p._id}>
                 <td style={tdStyle}>{p.driver?.name || p.driver?.email || ''}</td>
                 <td style={tdStyle}>{money(p.amountPaise)}</td>
-                <td style={tdStyle}><Badge tone={p.status==='paid'?'success':'warning'}>{p.status}</Badge></td>
+                <td style={tdStyle}><Badge tone={(p.meta?.status||p.status)==='paid'?'success':'warning'}>{p.meta?.status || p.status || 'pending'}</Badge></td>
                 <td style={tdStyle}>{fmt(p.createdAt)}</td>
-                <td style={tdStyle}>{p.status !== 'paid' ? <button style={btnPrimary} onClick={()=>setConfirm(p)}>Mark paid</button> : <span style={{color:'#6B7280'}}>Paid</span>}</td>
+                <td style={tdStyle}>{(p.meta?.status||p.status) !== 'paid' ? <button style={btnPrimary} onClick={()=>setConfirm(p)}>Mark paid</button> : <span style={{color:'#6B7280'}}>Paid</span>}</td>
               </tr>
             ))}
           </tbody>}

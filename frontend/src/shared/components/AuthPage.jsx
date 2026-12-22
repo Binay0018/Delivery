@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { describeApiError } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { APP_NAME } from '../config.js';
 import { THEME } from '../theme.js';
@@ -48,7 +49,7 @@ export default function AuthPage({
         });
       }
     } catch (submitError) {
-      setError(submitError?.message || 'Something went wrong. Please try again.');
+      setError(describeApiError(submitError));
     } finally {
       setBusy(false);
     }
@@ -131,24 +132,27 @@ export default function AuthPage({
             />
           </label>
 
-          <label className="field">
-            <span>Password</span>
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              minLength={mode === 'register' ? 8 : 1}
-              maxLength={72}
-              required
-              placeholder="••••••••"
-            />
+          <div className="field-group">
+            <label className="field">
+              <span>Password</span>
+              <input
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                aria-describedby={mode === 'register' ? 'auth-password-hint' : undefined}
+                minLength={mode === 'register' ? 8 : 1}
+                maxLength={72}
+                required
+                placeholder="••••••••"
+              />
+            </label>
             {mode === 'register' && (
-              <small className="field-hint">
+              <small id="auth-password-hint" className="field-hint">
                 At least 8 characters, including a letter and a number.
               </small>
             )}
-          </label>
+          </div>
 
           {mode === 'register' && (
             <label className="field">

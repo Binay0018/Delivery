@@ -59,7 +59,7 @@ export default function NewOrderPage() {
     (async () => {
       try {
         const res = await api.get('/api/v1/auth/addresses');
-        setSavedAddresses(res.data?.data?.addresses || []);
+        setSavedAddresses(res.data?.addresses || []);
       } catch { /* ignore */ }
     })();
   }, []);
@@ -240,11 +240,12 @@ export default function NewOrderPage() {
         // Ask the quote effect for a fresh estimate so the next submit succeeds.
         setQuoteRefreshKey((key) => key + 1);
       }
-      const code = submitError?.response?.data?.error?.code || submitError?.code;
+      const code = submitError?.code;
+      const details = submitError?.details;
       if (code === 'OUTSTANDING_DUE') {
-        setOutstandingDue(submitError?.response?.data?.error?.details || { message: 'Outstanding due' });
+        setOutstandingDue(details || { message: 'Outstanding due' });
       }
-      setError(submitError?.response?.data?.error?.message || describeApiError(submitError));
+      setError(describeApiError(submitError));
     } finally {
       setBusy(false);
     }
@@ -255,17 +256,17 @@ export default function NewOrderPage() {
     setError('');
     try {
       const res = await api.post('/api/v1/payments/dues/settle', {});
-      const checkout = res.data?.data?.checkout;
+      const checkout = res.data?.checkout;
       if (checkout?.checkoutUrl) {
         navigate(checkout.checkoutUrl);
         return;
       }
-      if (res.data?.data?.settled) {
+      if (res.data?.settled) {
         setOutstandingDue(null);
         setError('');
       }
     } catch (e) {
-      setError(e?.response?.data?.error?.message || describeApiError(e));
+      setError(describeApiError(e));
     } finally {
       setPayingDue(false);
     }

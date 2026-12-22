@@ -25,6 +25,7 @@ export function AuthProvider({ children }) {
   const [initializing, setInitializing] = useState(true);
   const [notice, setNotice] = useState('');
   const socketRef = useRef(null);
+  const restorePromiseRef = useRef(null);
 
   const disconnectSocket = useCallback(() => {
     const current = socketRef.current;
@@ -108,10 +109,15 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let cancelled = false;
+    // Share a single session-restore promise across React StrictMode remounts
+    // so dev mode does not fire two /auth/refresh calls on every page load.
+    if (!restorePromiseRef.current) {
+      restorePromiseRef.current = refreshAccessToken();
+    }
 
     (async () => {
       try {
-        const session = await refreshAccessToken();
+        const session = await restorePromiseRef.current;
         if (cancelled) return;
         setUser(session.user);
         connectSocket(session.accessToken);

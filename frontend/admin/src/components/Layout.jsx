@@ -3,14 +3,14 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@shared/auth.jsx';
 
 const nav = [
-  { to: '/', label: 'Dashboard', icon: '?', end: true },
-  { to: '/drivers', label: 'Drivers', icon: '?', badgeKey: 'pendingDrivers' },
-  { to: '/orders', label: 'Orders', icon: '?' },
-  { to: '/issues', label: 'Issues', icon: '?', badgeKey: 'openIssues' },
-  { to: '/live', label: 'Live map', icon: '?' },
-  { to: '/payments', label: 'Payments', icon: '?' },
-  { to: '/pricing', label: 'Pricing', icon: '=' },
-  { to: '/outbox', label: 'Outbox', icon: '?' },
+  { to: '/', label: 'Dashboard', end: true },
+  { to: '/drivers', label: 'Drivers', badgeKey: 'pendingDrivers' },
+  { to: '/orders', label: 'Orders' },
+  { to: '/issues', label: 'Issues', badgeKey: 'openIssues' },
+  { to: '/live', label: 'Live map' },
+  { to: '/payments', label: 'Payments' },
+  { to: '/pricing', label: 'Pricing' },
+  { to: '/outbox', label: 'Outbox' },
 ];
 
 export function Layout({ pendingDrivers = 0, openIssues = 0 }) {
@@ -34,7 +34,6 @@ export function Layout({ pendingDrivers = 0, openIssues = 0 }) {
       <nav style={{display:'flex',flexDirection:'column',gap:4,flex:1}}>
         {nav.map(item => (
           <NavLink key={item.to} to={item.to} end={item.end} onClick={()=>setOpen(false)} style={({isActive})=>linkStyle(isActive)}>
-            <span style={{width:20,textAlign:'center',fontSize:14}}>{item.icon}</span>
             <span style={{flex:1}}>{item.label}</span>
             {item.badgeKey==='pendingDrivers' && pendingDrivers > 0 && (
               <span style={{minWidth:18,height:18,borderRadius:999,background:'#F97316',color:'#fff',fontSize:11,display:'inline-flex',alignItems:'center',justifyContent:'center',padding:'0 5px',fontWeight:700}}>{pendingDrivers}</span>
@@ -62,7 +61,7 @@ export function Layout({ pendingDrivers = 0, openIssues = 0 }) {
       </div>}
       <div style={{flex:1,minWidth:0}}>
         <header style={{height:60,background:'#fff',borderBottom:'1px solid #E5E7EB',display:'flex',alignItems:'center',padding:'0 20px',gap:12,position:'sticky',top:0,zIndex:10}}>
-          <button onClick={()=>setOpen(true)} className="admin-menu-btn" style={{display:'none',background:'#fff',border:'1px solid #CBD5E1',borderRadius:8,padding:'8px 10px',cursor:'pointer'}}>?</button>
+          <button type="button" aria-label="Open navigation" onClick={()=>setOpen(true)} className="admin-menu-btn" style={{display:'none',background:'#fff',border:'1px solid #CBD5E1',borderRadius:8,padding:'8px 10px',cursor:'pointer'}}>{'\u2630'}</button>
           <h1 style={{margin:0,fontSize:20,color:'#111827'}}>{title}</h1>
           <div style={{marginLeft:'auto',fontSize:13,color:'#6B7280'}}>BhejoDost Operations</div>
         </header>

@@ -19,8 +19,8 @@ export default function OutboxPage() {
       const qs = new URLSearchParams({ page:String(page), limit:'20' });
       if (t) qs.set('type', t);
       const res = await api.get(`/api/v1/admin/outbox?${qs.toString()}`);
-      setRows(res.data?.data?.messages || []);
-      setMeta(res.data?.meta || { total:0, page:1, totalPages:1 });
+      setRows(res.data?.messages || []);
+      setMeta(res.meta || { total:0, page:1, totalPages:1 });
     } catch (e) { setError(describeApiError(e)); }
     finally { setLoading(false); }
   }, [type]);

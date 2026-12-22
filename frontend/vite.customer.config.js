@@ -9,6 +9,7 @@ const rootDir = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig(({ mode }) => ({
   envDir: rootDir,
   root: path.resolve(rootDir, 'customer'),
+  cacheDir: path.resolve(rootDir, 'node_modules/.vite/customer'),
   plugins: [react(), brandingPlugin({ mode, rootDir })],
   resolve: {
     alias: {

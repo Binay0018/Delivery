@@ -36,7 +36,7 @@ export default function LiveMapPage() {
     setError('');
     try {
       const res = await api.get('/api/v1/admin/live');
-      setData(res.data?.data || { drivers: [], orders: [] });
+      setData(res.data || { drivers: [], orders: [] });
     } catch (e) { setError(describeApiError(e)); }
     finally { setLoading(false); }
   }

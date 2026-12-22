@@ -10,8 +10,8 @@ vi.mock('@shared/api.js', () => ({
   api: {
     get: (...args) => mockGet(...args),
     patch: (...args) => mockPatch(...args),
-    getUri: () => '/doc',
   },
+  getAccessToken: () => 'test-token',
   describeApiError: (e) => e?.message || 'err',
 }));
 vi.mock('@admin/App.jsx', () => ({
@@ -35,12 +35,12 @@ describe('DriversPage DOM interaction', () => {
     mockPatch.mockReset();
     mockGet.mockImplementation((url) => {
       if (url.startsWith('/api/v1/admin/drivers?')) {
-        return Promise.resolve({ data: { data: { drivers: [pendingDriver] }, meta: { total: 1, page: 1, totalPages: 1 } } });
+        return Promise.resolve({ data: { drivers: [pendingDriver] }, meta: { total: 1, page: 1, totalPages: 1 } });
       }
       if (url.includes('/api/v1/admin/drivers/d1')) {
-        return Promise.resolve({ data: { data: { driver: pendingDriver, audit: [] } } });
+        return Promise.resolve({ data: { driver: pendingDriver, audit: [] } });
       }
-      return Promise.resolve({ data: { data: {}, meta: { total: 0 } } });
+      return Promise.resolve({ data: {}, meta: { total: 0 } });
     });
   });
 

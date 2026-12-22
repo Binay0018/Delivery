@@ -31,12 +31,12 @@ export default function PricingPage() {
         api.get('/api/v1/admin/vehicle-types'),
         api.get('/api/v1/admin/audit-logs?entityType=vehicleType&limit=50&page=1'),
       ]);
-      const items = vtRes.data?.data?.vehicleTypes || [];
+      const items = vtRes.data?.vehicleTypes || [];
       setRows(items);
       const next = {};
       items.forEach((v) => { next[v.key || v.id] = { ...v }; });
       setDrafts(next);
-      const logs = auditRes.data?.data?.logs || [];
+      const logs = auditRes.data?.logs || [];
       const map = {};
       for (const log of logs) {
         if (!map[log.entityId]) map[log.entityId] = log; // newest first
@@ -63,13 +63,13 @@ export default function PricingPage() {
       body.description = row.description;
       body.active = !!row.active;
       const res = await api.patch(`/api/v1/admin/vehicle-types/${key}`, body);
-      const updated = res.data?.data?.vehicleType || { ...row, ...body, key };
+      const updated = res.data?.vehicleType || { ...row, ...body, key };
       setRows(rs => rs.map(r => ((r.key||r.id) === key ? { ...r, ...updated } : r)));
       setDrafts(d => ({ ...d, [key]: { ...d[key], ...updated } }));
       push(`${updated.name || key} pricing saved`);
       // refresh audit line
       const auditRes = await api.get('/api/v1/admin/audit-logs?entityType=vehicleType&limit=50&page=1');
-      const logs = auditRes.data?.data?.logs || [];
+      const logs = auditRes.data?.logs || [];
       const map = {};
       for (const log of logs) { if (!map[log.entityId]) map[log.entityId] = log; }
       setLastChanged(map);

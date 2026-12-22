@@ -523,6 +523,11 @@ textarea {
   min-width: 11rem;
 }
 
+.field-group {
+  display: grid;
+  gap: 0.35rem;
+}
+
 .field-hint {
   font-weight: 400;
   color: var(--muted);

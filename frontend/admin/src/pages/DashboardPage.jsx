@@ -21,7 +21,7 @@ export default function DashboardPage({ pendingDrivers = 0 }) {
     try {
       const { from, to } = rangeToFrom(selectedDays);
       const res = await api.get(`/api/v1/admin/analytics/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
-      setData(res.data?.data || null);
+      setData(res.data || null);
     } catch (e) { setError(describeApiError(e)); }
     finally { setLoading(false); }
   }
@@ -29,7 +29,7 @@ export default function DashboardPage({ pendingDrivers = 0 }) {
 
   const cards = [
     { label: 'Orders today', value: data?.ordersToday ?? '', to: '/orders' },
-    { label: 'Revenue today', value: data ? `?${Number(data.revenueToday||0).toFixed(2)}` : '', to: '/payments' },
+    { label: 'Revenue today', value: data ? `₹${Number(data.revenueToday||0).toFixed(2)}` : '', to: '/payments' },
     { label: 'Active drivers', value: data?.activeDriversNow ?? '', to: '/live' },
     { label: 'Open issues', value: data?.openIssues ?? '', to: '/issues' },
     { label: 'Pending approvals', value: pendingDrivers, to: '/drivers', accent: true },
@@ -65,7 +65,7 @@ export default function DashboardPage({ pendingDrivers = 0 }) {
       </div>
       <div style={{background:'#fff',border:'1px solid #E5E7EB',borderRadius:12,padding:16}}>
         <h4 style={{margin:'0 0 10px',color:'#111827'}}>Net revenue per day (INR)</h4>
-        {loading ? <div style={{color:'#6B7280'}}>Loading chart...</div> : <LineChart data={data?.revenuePerDay || []} valueKey="amountRupees" label="INR" color="#059669" valueFormat={(v)=>`?${Number(v).toFixed(0)}`} />}
+        {loading ? <div style={{color:'#6B7280'}}>Loading chart...</div> : <LineChart data={data?.revenuePerDay || []} valueKey="amountRupees" label="INR" color="#059669" valueFormat={(v)=>`₹${Number(v).toFixed(0)}`} />}
       </div>
     </div>
 

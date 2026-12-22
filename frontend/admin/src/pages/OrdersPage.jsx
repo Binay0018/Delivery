@@ -6,7 +6,7 @@ import { buildOrdersQuery } from './orderActions.logic.js';
 
 const STATUS_TONE = { pending:'warning', assigned:'info', picked_up:'info', in_transit:'info', delivered:'success', cancelled:'danger', no_driver_found:'danger' };
 function fmtDate(v){ if(!v) return ''; const d=new Date(v); return Number.isNaN(d.getTime())?'':d.toLocaleString(); }
-function money(paise){ return `?${((Number(paise)||0)/100).toFixed(2)}`; }
+function money(paise){ return `₹${((Number(paise)||0)/100).toFixed(2)}`; }
 
 export default function OrdersPage() {
   const [rows, setRows] = useState([]);
@@ -20,8 +20,8 @@ export default function OrdersPage() {
     setLoading(true); setError('');
     try {
       const res = await api.get(`/api/v1/admin/orders?${buildOrdersQuery(f, page)}`);
-      setRows(res.data?.data?.orders || []);
-      setMeta(res.data?.meta || { total:0, page:1, totalPages:1 });
+      setRows(res.data?.orders || []);
+      setMeta(res.meta || { total:0, page:1, totalPages:1 });
     } catch (e) { setError(describeApiError(e)); }
     finally { setLoading(false); }
   }, [filters]);

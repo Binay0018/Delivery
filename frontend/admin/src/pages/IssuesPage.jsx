@@ -23,7 +23,7 @@ export default function IssuesPage({ onChanged }) {
       const qs = new URLSearchParams({ page:'1', limit:'100' });
       if (status !== 'all') qs.set('status', status);
       const res = await api.get(`/api/v1/admin/issues?${qs.toString()}`);
-      const items = res.data?.data?.issues || [];
+      const items = res.data?.issues || [];
       setRows(sortIssues(items));
     } catch (e) { setError(describeApiError(e)); }
     finally { setLoading(false); }

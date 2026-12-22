@@ -1,8 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { api } from '@shared/api.js';
 import { AuthProvider, useAuth } from '@shared/auth.jsx';
 import AuthPage from '@shared/components/AuthPage.jsx';
+import NotFoundPage from '@shared/components/NotFoundPage.jsx';
 import RoleMismatch from '@shared/components/RoleMismatch.jsx';
 import { Layout } from './components/Layout.jsx';
 import { Toasts } from './components/ui.jsx';
@@ -31,13 +32,13 @@ function ToastProvider({ children }) {
 }
 
 function AuthedApp() {
-  const { user, isLoading } = useAuth();
+  const { user, initializing: isLoading } = useAuth();
   const [pendingDrivers, setPendingDrivers] = useState(0);
   const [openIssues, setOpenIssues] = useState(0);
   const refreshPending = useCallback(async () => {
     try {
       const res = await api.get('/api/v1/admin/drivers?approvalStatus=pending&limit=1&page=1');
-      setPendingDrivers(res.data?.meta?.total ?? 0);
+      setPendingDrivers(res.meta?.total ?? 0);
     } catch { /* ignore badge */ }
   }, []);
   const refreshIssues = useCallback(async () => {
@@ -76,7 +77,7 @@ function AuthedApp() {
             <Route path="/payments" element={<PaymentsPage />} />
             <Route path="/pricing" element={<PricingPage />} />
             <Route path="/outbox" element={<OutboxPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>
       </BrowserRouter>

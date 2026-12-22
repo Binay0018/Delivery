@@ -6,7 +6,7 @@ export default function ProfilePage() {
   const { user, logout } = useAuth();
   const [addresses, setAddresses] = useState([]);
   const [error, setError] = useState('');
-  useEffect(() => { (async () => { try { const r = await api.get('/api/v1/auth/addresses'); setAddresses(r.data?.data?.addresses || []); } catch(e){ setError(describeApiError(e)); } })(); }, []);
+  useEffect(() => { (async () => { try { const r = await api.get('/api/v1/auth/addresses'); setAddresses(r.data?.addresses || []); } catch(e){ setError(describeApiError(e)); } })(); }, []);
   return <div className="stack-lg">
     <div className="page-head"><div><p className="eyebrow">Account</p><h1>Profile</h1><p className="muted">Your account details and saved places.</p></div></div>
     <div className="card"><h2>{user?.name}</h2><p className="muted">{user?.email}</p><p className="muted" style={{marginTop:8}}>Role: {user?.role}</p></div>

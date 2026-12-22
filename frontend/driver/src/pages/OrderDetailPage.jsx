@@ -168,16 +168,19 @@ export default function OrderDetailPage() {
       setAttemptsRemaining(null);
       setCashCollected(false);
     } catch (updateError) {
-      const body = updateError?.response?.data;
-      const code = body?.error?.code;
+      const body = updateError?.body ?? updateError?.response?.data;
+      const code = updateError?.code ?? body?.error?.code;
+      const details = updateError?.details ?? body?.error?.details;
       if (code === 'OTP_LOCKED') {
         setOtpLocked(true);
         setAttemptsRemaining(0);
       }
-      if (code === 'OTP_INVALID' && typeof body?.error?.details?.attemptsRemaining === 'number') {
-        setAttemptsRemaining(body.error.details.attemptsRemaining);
+      if (code === 'OTP_INVALID' && typeof details?.attemptsRemaining === 'number') {
+        setAttemptsRemaining(details.attemptsRemaining);
       }
-      setActionError(body?.error?.message || describeApiError(updateError));
+      setActionError(
+        updateError?.message || body?.error?.message || describeApiError(updateError),
+      );
     } finally {
       setUpdating(false);
     }

@@ -9,6 +9,7 @@ const appDir = resolve(frontendRoot, 'admin/src');
 export default defineConfig({
   envDir: frontendRoot,
   root: resolve(frontendRoot, 'admin'),
+  cacheDir: resolve(frontendRoot, 'node_modules/.vite/admin'),
   plugins: [react()],
   resolve: { alias: { '@shared': sharedDir, '@app': appDir } },
   server: { port: 5175, host: true, strictPort: true, fs: { allow: [frontendRoot] } },

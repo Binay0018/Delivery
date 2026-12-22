@@ -30,6 +30,19 @@ export default function OrderDetailPage() {
   const [cancelling, setCancelling] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [ratingStars, setRatingStars] = useState(5);
+  const [ratingComment, setRatingComment] = useState('');
+  const [ratingError, setRatingError] = useState('');
+  const [ratingSubmitted, setRatingSubmitted] = useState(false);
+  const [sosType, setSosType] = useState('sos');
+  const [sosMessage, setSosMessage] = useState('');
+
+  async function fetchOrder() {
+    const res = await api.get(`/api/v1/orders/${orderId}`);
+    setOrder(res.data.order);
+    return res.data.order;
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -122,24 +135,41 @@ export default function OrderDetailPage() {
   }, [socket, orderId]);
 
   async function submitRating() {
-    setBusy('rating'); setError('');
+    setBusy('rating');
+    setRatingError('');
     try {
-      await api.post(`/api/v1/orders/${order.id}/rating`, { stars: Number(ratingStars), comment: ratingComment || undefined }, { idempotencyKey: getOrCreateIdempotencyKey(`rating_${order.id}`) });
+      await api.post(
+        `/api/v1/orders/${order.id}/rating`,
+        { stars: Number(ratingStars), comment: ratingComment.trim() || undefined },
+        { idempotencyKey: getOrCreateIdempotencyKey(`rating_${order.id}`) },
+      );
       clearIdempotencyKey(`rating_${order.id}`);
-      await fetchOrder();
-    } catch (e) { setError(e?.response?.data?.error?.message || describeApiError(e)); }
-    finally { setBusy(''); }
+      setRatingSubmitted(true);
+      await fetchOrder().catch(() => {});
+    } catch (e) {
+      setRatingError(describeApiError(e));
+    } finally {
+      setBusy('');
+    }
   }
+
   async function submitIssue() {
-    setBusy('sos'); setError('');
+    setBusy('sos');
+    setActionError('');
     try {
-      await api.post(`/api/v1/orders/${order.id}/issues`, { type: sosType, message: sosMessage }, { idempotencyKey: getOrCreateIdempotencyKey(`issue_${order.id}_${sosType}`) });
+      await api.post(
+        `/api/v1/orders/${order.id}/issues`,
+        { type: sosType, message: sosMessage },
+        { idempotencyKey: getOrCreateIdempotencyKey(`issue_${order.id}_${sosType}`) },
+      );
       clearIdempotencyKey(`issue_${order.id}_${sosType}`);
       setSosMessage('');
       await fetchOrder();
-      window.alert('Support request submitted.');
-    } catch (e) { setError(e?.response?.data?.error?.message || describeApiError(e)); }
-    finally { setBusy(''); }
+    } catch (e) {
+      setActionError(describeApiError(e));
+    } finally {
+      setBusy('');
+    }
   }
   async function handlePay() {
     setPaying(true);
@@ -274,11 +304,66 @@ export default function OrderDetailPage() {
       )}
 
       {otp && ['assigned', 'picked_up', 'in_transit'].includes(order.status) && (
-        <section className="card" aria-label="Delivery OTP">
+        <section className="card" aria-label={otp.purpose === 'pickup' ? 'Pickup OTP' : 'Delivery OTP'}>
           <p className="eyebrow">{otp.purpose === 'pickup' ? 'Pickup OTP' : 'Delivery OTP'}</p>
           <h2 style={{ letterSpacing: '0.2em', fontSize: '2rem', margin: '8px 0' }}>{otp.code}</h2>
           <p className="muted">Share this code with the driver only at {otp.purpose}. Do not share it before then.</p>
           {otp.locked && <p className="form-error" role="alert">OTP is locked due to too many wrong attempts. Contact support/admin.</p>}
+        </section>
+      )}
+
+      {order.status === 'delivered' && (
+        <section className="card" aria-label="Rate your driver">
+          <p className="eyebrow">Delivery complete</p>
+          <h2>Rate your driver</h2>
+          {ratingSubmitted ? (
+            <p className="notice" role="status">
+              Thanks! Your rating for {order.driver?.name || 'your driver'} was submitted.
+            </p>
+          ) : (
+            <div className="form-stack">
+              <label className="field" htmlFor="rating-stars">
+                <span>Rating</span>
+                <select
+                  id="rating-stars"
+                  value={ratingStars}
+                  onChange={(event) => setRatingStars(event.target.value)}
+                >
+                  {[5, 4, 3, 2, 1].map((stars) => (
+                    <option key={stars} value={stars}>
+                      {stars} star{stars === 1 ? '' : 's'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field" htmlFor="rating-comment">
+                <span>Comment (optional)</span>
+                <textarea
+                  id="rating-comment"
+                  rows={3}
+                  maxLength={300}
+                  value={ratingComment}
+                  onChange={(event) => setRatingComment(event.target.value)}
+                  placeholder="Tell us about your delivery experience"
+                />
+              </label>
+              {ratingError && (
+                <p className="form-error" role="alert">
+                  {ratingError}
+                </p>
+              )}
+              <div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={submitRating}
+                  disabled={busy === 'rating'}
+                >
+                  {busy === 'rating' ? 'Submitting...' : 'Submit rating'}
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       )}
 

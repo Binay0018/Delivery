@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, describeApiError } from '@shared/api.js';
+import { api, describeApiError, getAccessToken } from '@shared/api.js';
+import { API_URL } from '@shared/config.js';
 import { useToast } from '../App.jsx';
 import { Badge, ConfirmDialog, EmptyState, ErrorState, Modal, SkeletonRows, btnPrimary, btnSecondary, btnDanger, btnSuccess, inputStyle, thStyle, tdStyle } from '../components/ui.jsx';
 import { REQUIRED_DOCS as DOCS, missingDriverDocs, canApproveDriver, isRejectReasonValid, applyDriverUpdate } from './driverApprovals.logic.js';
@@ -41,7 +42,7 @@ export default function DriversPage({ onChanged }) {
       const qs = new URLSearchParams({ page:'1', limit:'1' });
       if (t.status) qs.set('approvalStatus', t.status);
       const res = await api.get(`/api/v1/admin/drivers?${qs.toString()}`);
-      return [t.key, res.data?.meta?.total ?? 0];
+      return [t.key, res.meta?.total ?? 0];
     })).catch(()=>[]);
     if (entries.length) setCounts(Object.fromEntries(entries));
   }, []);
@@ -54,8 +55,8 @@ export default function DriversPage({ onChanged }) {
       if (search.trim()) qs.set('search', search.trim());
       if (vehicleType) qs.set('vehicleType', vehicleType);
       const res = await api.get(`/api/v1/admin/drivers?${qs.toString()}`);
-      setRows(res.data?.data?.drivers || []);
-      setMeta(res.data?.meta || { total:0, page:1, totalPages:1 });
+      setRows(res.data?.drivers || []);
+      setMeta(res.meta || { total:0, page:1, totalPages:1 });
     } catch (e) { setError(describeApiError(e)); }
     finally { setLoading(false); }
   }, [activeStatus, search, vehicleType]);
@@ -72,10 +73,10 @@ export default function DriversPage({ onChanged }) {
         api.get(`/api/v1/admin/drivers/${id}`),
         api.get(`/api/v1/admin/audit-logs?entityType=driverProfile&limit=20&page=1`).catch(()=>null),
       ]);
-      const d = dRes.data?.data || null;
+      const d = dRes.data || null;
       setDetail(d);
       const profileId = d?.driver?.id || d?.driver?._id;
-      const logs = aRes?.data?.data?.logs || [];
+      const logs = aRes?.data?.logs || [];
       setHistory(logs.filter(l => l.entityType === 'driverProfile' && (l.entityId === String(profileId) || l.entityId === String(id) || true)).slice(0,10));
       // better: filter by profileId
       if (profileId) setHistory(logs.filter(l => String(l.entityId) === String(profileId)));
@@ -100,9 +101,9 @@ export default function DriversPage({ onChanged }) {
       const res = await api.patch(`/api/v1/admin/drivers/${selected.id}/approval`, { status: 'approved' });
       push('Driver approved');
       setConfirmApprove(false);
-      await refreshAfterAction(res.data?.data?.driver);
+      await refreshAfterAction(res.data?.driver);
       // refresh detail/history
-      await openReview(res.data?.data?.driver || selected.row);
+      await openReview(res.data?.driver || selected.row);
     } catch (e) { push(e?.response?.data?.error?.message || describeApiError(e), 'error'); }
     finally { setBusy(''); }
   };
@@ -116,21 +117,32 @@ export default function DriversPage({ onChanged }) {
       const res = await api.patch(`/api/v1/admin/drivers/${selected.id}/approval`, { status: 'rejected', reason });
       push('Driver rejected');
       setRejectOpen(false); setRejectReason('');
-      await refreshAfterAction(res.data?.data?.driver);
-      await openReview(res.data?.data?.driver || selected.row);
+      await refreshAfterAction(res.data?.driver);
+      await openReview(res.data?.driver || selected.row);
     } catch (e) { push(e?.response?.data?.error?.message || describeApiError(e), 'error'); }
     finally { setBusy(''); }
   };
 
-  const viewDoc = (docId) => {
+  const viewDoc = async (docId) => {
     if (!selected) return;
-    const url = api.getUri({ url: `/api/v1/admin/drivers/${selected.id}/documents/${docId}` });
-    window.open(url, '_blank', 'noopener,noreferrer');
+    try {
+      const res = await fetch(
+        `${API_URL}/api/v1/admin/drivers/${selected.id}/documents/${docId}`,
+        { headers: { Authorization: `Bearer ${getAccessToken() || ''}` } },
+      );
+      if (!res.ok) throw new Error(`Could not open document (HTTP ${res.status})`);
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      window.open(objectUrl, '_blank', 'noopener,noreferrer');
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+    } catch (error) {
+      push(error?.message || 'Could not open document', 'error');
+    }
   };
 
   const docChip = (row, kind) => {
     const found = (row.documents || []).some(d => d.kind === kind);
-    return <span key={kind} style={{display:'inline-block',fontSize:11,padding:'2px 6px',borderRadius:999,marginRight:4,marginBottom:2,background:found?'#DCFCE7':'#FEE2E2',color:found?'#166534':'#991B1B',fontWeight:600}}>{DOC_LABEL[kind]} {found?'?':'?'}</span>;
+    return <span key={kind} style={{display:'inline-block',fontSize:11,padding:'2px 6px',borderRadius:999,marginRight:4,marginBottom:2,background:found?'#DCFCE7':'#FEE2E2',color:found?'#166534':'#991B1B',fontWeight:600}}>{DOC_LABEL[kind]} {found?'Present':'Missing'}</span>;
   };
 
   const selectedRow = selected?.row;
@@ -211,7 +223,7 @@ export default function DriversPage({ onChanged }) {
             <div><strong>Number:</strong> {selectedRow.vehicleNumber || ''}</div>
             <div><strong>License:</strong> {selectedRow.licenseNumber || ''}</div>
             <div><strong>Rating:</strong> {detail?.rating?.average ?? ''} ({detail?.rating?.count ?? 0})</div>
-            <div><strong>Wallet:</strong> ?{(((detail?.walletBalancePaise ?? 0))/100).toFixed(2)}</div>
+            <div><strong>Wallet:</strong> ₹{(((detail?.walletBalancePaise ?? 0))/100).toFixed(2)}</div>
           </div>
         </div>
 

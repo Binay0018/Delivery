@@ -6,10 +6,10 @@ import { Badge, EmptyState, ErrorState, Modal, btnPrimary, btnSecondary, btnDang
 import { isReasonValid, validateRefundAmount } from './orderActions.logic.js';
 
 const STATUS_TONE = { pending:'warning', assigned:'info', picked_up:'info', in_transit:'info', delivered:'success', cancelled:'danger', no_driver_found:'danger' };
-const money = (paise) => `?${((Number(paise)||0)/100).toFixed(2)}`;
+const money = (paise) => `₹${((Number(paise)||0)/100).toFixed(2)}`;
 const fmtDate = (v) => { if(!v) return ''; const d=new Date(v); return Number.isNaN(d.getTime())?'':d.toLocaleString(); };
 
-function Card({ title, children }) { return <div style={{background:'#fff',border:'1px solid #E5E7EB',borderRadius:12,padding:16}}><h3 style={{marginTop:0,marginBottom:10,color:'#111827'}}>{title}</h3>{children}</div>; }
+function Card({ title, children }) { return <section aria-label={title} style={{background:'#fff',border:'1px solid #E5E7EB',borderRadius:12,padding:16}}><h3 style={{marginTop:0,marginBottom:10,color:'#111827'}}>{title}</h3>{children}</section>; }
 function Row({ label, value }) { return <div style={{display:'flex',justifyContent:'space-between',gap:12,padding:'4px 0',fontSize:14}}><span style={{color:'#6B7280'}}>{label}</span><span style={{color:'#111827',textAlign:'right'}}>{value ?? ''}</span></div>; }
 
 export default function OrderDetailPage() {
@@ -37,7 +37,7 @@ export default function OrderDetailPage() {
     setLoading(true); setError('');
     try {
       const res = await api.get(`/api/v1/admin/orders/${id}`);
-      setData(res.data?.data || null);
+      setData(res.data || null);
     } catch (e) { setError(describeApiError(e)); }
     finally { setLoading(false); }
   }, [id]);
@@ -54,7 +54,7 @@ export default function OrderDetailPage() {
     try {
       const qs = new URLSearchParams({ approvalStatus:'approved', online:'true', limit:'100', page:'1', vehicleType: order.serviceType || '' });
       const res = await api.get(`/api/v1/admin/drivers?${qs.toString()}`);
-      setDrivers(res.data?.data?.drivers || []);
+      setDrivers(res.data?.drivers || []);
     } catch (e) { push(describeApiError(e), 'error'); }
   };
 
@@ -152,12 +152,12 @@ export default function OrderDetailPage() {
       <Card title="Route">
         <Row label="Pickup" value={order.pickup?.address} />
         <Row label="Drop" value={order.dropoff?.address} />
-        <Row label="Distance" value={order.pricing?.distanceKm ? `${order.pricing.distanceKm} km` : ''} />
+        <Row label="Distance" value={order.route?.distanceMeters != null ? `${(order.route.distanceMeters / 1000).toFixed(2)} km` : (order.pricing?.distanceKm ? `${order.pricing.distanceKm} km` : '')} />
       </Card>
       <Card title="Payment">
         <Row label="Method" value={order.payment?.method || payment?.method} />
         <Row label="Status" value={order.payment?.status || payment?.status} />
-        <Row label="Amount" value={money(order.payment?.amountPaise ?? order.pricing?.totalPaise)} />
+        <Row label="Amount" value={money(order.payment?.amountPaise ?? (order.pricing?.total != null ? Math.round(order.pricing.total * 100) : order.pricing?.totalPaise))} />
         <Row label="Refunded" value={money(payment?.refundedPaise ?? order.payment?.refundPaise ?? 0)} />
         <Row label="Provider" value={payment?.provider || ''} />
       </Card>
@@ -166,10 +166,12 @@ export default function OrderDetailPage() {
     <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(320px,1fr))',gap:16}}>
       <Card title="Fare breakdown">
         <Row label="Base fare" value={money((order.pricing?.baseFare||0)*100)} />
-        <Row label="Distance" value={order.pricing?.distanceKm ? `${order.pricing.distanceKm} km` : ''} />
-        <Row label="Subtotal" value={money((order.pricing?.subtotalPaise ?? order.pricing?.totalPaise ?? 0))} />
-        <Row label="Tax" value={money(order.pricing?.taxPaise ?? 0)} />
-        <Row label="Total" value={money(order.pricing?.totalPaise ?? 0)} />
+        <Row label="Distance" value={order.route?.distanceMeters != null ? `${(order.route.distanceMeters / 1000).toFixed(2)} km` : (order.pricing?.distanceKm ? `${order.pricing.distanceKm} km` : '')} />
+        <Row label="Distance charge" value={money(Math.round((order.pricing?.distanceCharge ?? 0) * 100))} />
+        <Row label="Platform fee" value={money(Math.round((order.pricing?.platformFee ?? 0) * 100))} />
+        <Row label="Subtotal" value={money(order.pricing?.fareSubtotal != null ? Math.round(order.pricing.fareSubtotal * 100) : (order.pricing?.subtotalPaise ?? order.pricing?.totalPaise ?? 0))} />
+        <Row label="Tax (GST)" value={money(order.pricing?.gstAmount != null ? Math.round(order.pricing.gstAmount * 100) : (order.pricing?.taxPaise ?? 0))} />
+        <Row label="Total" value={money(order.pricing?.total != null ? Math.round(order.pricing.total * 100) : (order.pricing?.totalPaise ?? order.payment?.amountPaise ?? 0))} />
       </Card>
       <Card title="Timeline">
         <div style={{display:'grid',gap:10}}>
@@ -184,6 +186,20 @@ export default function OrderDetailPage() {
           ))}
           {(!order.statusHistory || order.statusHistory.length===0) && <div style={{color:'#6B7280'}}>No history.</div>}
         </div>
+      </Card>
+    </div>
+
+    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(280px,1fr))',gap:16}}>
+      <Card title="Rating">
+        {data?.rating ? (
+          <>
+            <Row label="Stars" value={`${data.rating.stars} / 5`} />
+            <Row label="Comment" value={data.rating.comment || 'No comment'} />
+            <Row label="Rated at" value={fmtDate(data.rating.createdAt)} />
+          </>
+        ) : (
+          <div style={{color:'#6B7280'}}>No rating yet.</div>
+        )}
       </Card>
     </div>
 

@@ -1,9 +1,10 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Route, Routes } from 'react-router-dom';
 import { useAuth } from '@shared/auth.jsx';
 import { APP_NAME, OTHER_APP_URL } from '@shared/config.js';
 import AuthPage from '@shared/components/AuthPage.jsx';
 import Layout from '@shared/components/Layout.jsx';
 import LoadingScreen from '@shared/components/LoadingScreen.jsx';
+import NotFoundPage from '@shared/components/NotFoundPage.jsx';
 import RoleMismatch from '@shared/components/RoleMismatch.jsx';
 import OrderDetailPage from './pages/OrderDetailPage.jsx';
 import OrdersPage from './pages/OrdersPage.jsx';
@@ -53,7 +54,7 @@ export default function App() {
         <Route path="/orders/:orderId" element={<OrderDetailPage />} />
         <Route path="/wallet" element={<WalletPage />} />
         <Route path="/profile" element={<ProfilePage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Layout>
   );

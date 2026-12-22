@@ -29,12 +29,10 @@ describe('ProfilePage saved addresses', () => {
   it('lists the saved addresses returned by the API', async () => {
     mockGet.mockResolvedValue({
       data: {
-        data: {
-          addresses: [
-            { label: 'Home', address: '123 Test St' },
-            { label: 'Work', address: '456 Sample Ave' },
-          ],
-        },
+        addresses: [
+          { label: 'Home', address: '123 Test St' },
+          { label: 'Work', address: '456 Sample Ave' },
+        ],
       },
     });
 
@@ -46,7 +44,7 @@ describe('ProfilePage saved addresses', () => {
   });
 
   it('shows the empty state when there are no addresses', async () => {
-    mockGet.mockResolvedValue({ data: { data: { addresses: [] } } });
+    mockGet.mockResolvedValue({ data: { addresses: [] } });
 
     render(<ProfilePage />);
 
