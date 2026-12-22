@@ -22,6 +22,7 @@
     "dev:all": "node scripts/dev-all.mjs",
     "stop:all": "node scripts/stop-all.mjs",
     "smoke": "node scripts/smoke-e2e.mjs",
+    "test:e2e": "playwright test",
     "build:frontend": "npm --prefix frontend run build",
     "test:frontend": "npm --prefix frontend test"
   },

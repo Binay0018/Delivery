@@ -7,14 +7,42 @@
  *
  * Usage:
  *   npm run dev:all
- *   npm run dev:all -- --seed     (runs backend seed:demo first)
+ *   npm run dev:all -- --seed              (runs backend seed:demo first)
+ *   npm run dev:all -- --seed --auto-accept (forwards simulator flags)
+ *
+ * Optional simulator flags after `--` are forwarded to
+ * `npm run simulate:drivers -- ...`:
+ *   --auto-accept, --auto-assign, --once, --ticks=N, --interval-ms=N,
+ *   --speed-kph=N, --help
  */
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const shouldSeed = process.argv.slice(2).includes('--seed');
+const rawArgs = process.argv.slice(2);
+const separatorIndex = rawArgs.indexOf('--');
+const cliArgs = separatorIndex >= 0 ? rawArgs.slice(separatorIndex + 1) : rawArgs;
+const shouldSeed = cliArgs.includes('--seed');
+
+function parseSimulatorArgs(args) {
+  const forwarded = [];
+  for (const arg of args) {
+    if (arg === '--seed') continue;
+    if (arg === '--auto-assign' || arg === '--auto-accept' || arg === '--once') {
+      forwarded.push(arg);
+    } else if (arg === '--help' || arg === '-h') {
+      forwarded.push('--help');
+    } else if (/^--(ticks|interval-ms|speed-kph)=\d+(\.\d+)?$/.test(arg)) {
+      forwarded.push(arg);
+    } else {
+      console.warn(`[dev-all] ignoring unknown option: ${arg}`);
+    }
+  }
+  return [...new Set(forwarded)];
+}
+
+const simulatorArgs = parseSimulatorArgs(cliArgs);
 const API_URL = process.env.SIMULATE_API_URL || 'http://localhost:5002';
 const HEALTH_URL = `${API_URL}/api/v1/health`;
 const isWindows = process.platform === 'win32';
@@ -117,10 +145,18 @@ if (!healthy) {
 }
 console.log('[dev-all] backend is healthy.');
 
+const simulatorCommand = ['npm run simulate:drivers --', ...simulatorArgs].join(' ').trim();
+console.log(
+  `[dev-all] simulator mode: ${
+    simulatorArgs.includes('--auto-accept') || simulatorArgs.includes('--auto-assign')
+      ? `auto (${simulatorArgs.join(' ')})`
+      : 'manual (default)'
+  }`,
+);
 startService({
   name: 'simulator',
   cwd: 'backend',
-  command: 'npm run simulate:drivers --',
+  command: simulatorCommand,
   env: { SIMULATE_USE_SEED_DRIVERS: 'true', SIMULATE_API_URL: API_URL },
 });
 startService({ name: 'customer', cwd: 'frontend', command: 'npm run dev:customer' });
