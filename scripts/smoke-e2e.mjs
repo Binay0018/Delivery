@@ -41,13 +41,18 @@ function loadEnvFile(file) {
   return values;
 }
 const backendEnv = loadEnvFile(path.join(root, 'backend', '.env'));
-const NODE_ENV = backendEnv.NODE_ENV || 'development';
+function envValue(name, fallback = '') {
+  const override = process.env[name];
+  if (override !== undefined && override !== '') return override;
+  return backendEnv[name] || fallback;
+}
+const NODE_ENV = envValue('NODE_ENV', 'development');
 // Same development fallback the API uses when the secret is not configured.
 const PAYMENT_WEBHOOK_SECRET =
-  backendEnv.PAYMENT_WEBHOOK_SECRET || `dev-only-payment-webhook-secret-${NODE_ENV}`;
-const JWT_ACCESS_SECRET = backendEnv.JWT_ACCESS_SECRET || '';
-const JWT_ISSUER = backendEnv.JWT_ISSUER || 'bhejodost-api';
-const JWT_AUDIENCE = backendEnv.JWT_AUDIENCE || 'bhejodost-clients';
+  envValue('PAYMENT_WEBHOOK_SECRET') || `dev-only-payment-webhook-secret-${NODE_ENV}`;
+const JWT_ACCESS_SECRET = envValue('JWT_ACCESS_SECRET');
+const JWT_ISSUER = envValue('JWT_ISSUER', 'bhejodost-api');
+const JWT_AUDIENCE = envValue('JWT_AUDIENCE', 'bhejodost-clients');
 
 // ---------------------------------------------------------------------------
 // Tiny test harness

@@ -83,13 +83,39 @@ const providerCredentialFields = Object.fromEntries(
 
 providerCredentialFields.SMTP_PORT = optionalPort;
 
+export const DEV_CORS_ORIGINS = Object.freeze([
+  'http://localhost:5173',
+  'http://localhost:5174',
+  'http://localhost:5175',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:5174',
+  'http://127.0.0.1:5175',
+]);
+
+const parseCorsOrigins = (value) =>
+  value
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
 export function validateEnv(input) {
   const parsed = envSchema.safeParse(input);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
     throw new Error(`Invalid environment: ${issues}`);
   }
-  return Object.freeze(parsed.data);
+  return Object.freeze(applyRuntimeDefaults(parsed.data));
+}
+
+function applyRuntimeDefaults(data) {
+  const envData = { ...data };
+  if (envData.CORS_ORIGINS === undefined) {
+    // Localhost Vite defaults are development/test conveniences only. In
+    // production an unset allow-list stays empty instead of silently trusting
+    // localhost origins.
+    envData.CORS_ORIGINS = envData.NODE_ENV === 'production' ? [] : [...DEV_CORS_ORIGINS];
+  }
+  return envData;
 }
 
 const envSchema = z
@@ -182,18 +208,10 @@ const envSchema = z
     TRUST_PROXY: booleanFromString(false),
 
     // HTTP / browser security
-    CORS_ORIGINS: z
-      .string()
-      .default(
-        'http://localhost:5173,http://localhost:5174,http://localhost:5175,' +
-          'http://127.0.0.1:5173,http://127.0.0.1:5174,http://127.0.0.1:5175',
-      )
-      .transform((value) =>
-        value
-          .split(',')
-          .map((origin) => origin.trim())
-          .filter(Boolean),
-      ),
+    CORS_ORIGINS: z.preprocess(
+      blankToUndefined,
+      z.string().transform(parseCorsOrigins).optional(),
+    ),
     COOKIE_SECURE: booleanFromString(false),
     COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
 
@@ -262,7 +280,7 @@ if (!parsed.success) {
   throw new Error(`Invalid environment configuration:\n${z.prettifyError(parsed.error)}`);
 }
 
-const envData = { ...parsed.data };
+const envData = applyRuntimeDefaults(parsed.data);
 if (!envData.OTP_SECRET) {
   // Dev/test fallback only (production is blocked by schema refine).
   envData.OTP_SECRET = `dev-only-otp-secret-${envData.NODE_ENV}`;
