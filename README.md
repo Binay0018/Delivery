@@ -307,11 +307,17 @@ npm run stop:all
 | Drivers | `driver1@bhejodost.com` .. `driver5@bhejodost.com` |
 | Pending drivers | `pending1@bhejodost.com` .. `pending4@bhejodost.com` (pending4 is missing a document) |
 
-Individual shortcuts also exist: `npm run dev:backend`, `dev:customer`, `dev:driver`, `dev:admin`, `simulate:drivers`.
+Individual shortcuts also exist: `npm run dev:backend`, `npm run dev:customer`, `npm run dev:driver`, `npm run dev:admin`, `npm run simulate:drivers`.
+
+**Driver simulator modes** (access tokens refresh automatically when they expire):
+- **Manual (default)**: `npm run dev:all -- --seed` (or `npm run simulate:drivers`) keeps demo drivers online and refreshes their presence, leaving offers pending so you can accept/drive orders yourself in the browser.
+- **Auto-accept (hands-free demo)**: `npm run dev:all -- --seed --auto-accept` (or `npm run simulate:drivers -- --auto-accept`) accepts pending offers after 3 seconds and advances orders through pickup, in-transit (real driver flow), and delivery using the logged OTP-less admin override for OTP-gated steps.
 
 **API smoke test** (needs the stack above running): `npm run smoke` - it drives a full order lifecycle (dispatch, OTP, payment webhook, wallet, admin) and prints PASS/FAIL per check.
 
-**LAN access:** the Vite apps listen on all interfaces (`server.host: true`). To open the customer app from a phone on the same network, add the PC's LAN IP origin to `CORS_ORIGINS` in `backend/.env` (for example `http://192.168.0.100:5173`) and set `VITE_API_URL=http://192.168.0.100:5002` for the frontend build, then restart `npm run dev:all`.
+**Browser E2E test** (needs the stack above running; install Chromium once with `npx playwright install chromium`): `npm run test:e2e` - drives customer, driver, and admin in separate Playwright browser contexts and saves screenshots to `e2e/screenshots/`.
+
+**LAN access:** the Vite apps listen on all interfaces (`server.host: true`). In development (`NODE_ENV=development`), the backend CORS allowlist (HTTP + Socket.IO) automatically accepts RFC-1918 LAN IPv4 origins (`10.x.x.x`, `172.16-31.x.x`, `192.168.x.x`) on Vite ports `5173`, `5174`, and `5175`, and the frontend dev config automatically rewrites a loopback `VITE_API_URL`/`VITE_SOCKET_URL` host to match `window.location.hostname`. So opening any `Network:` URL printed by Vite works from the same PC or a phone on the same Wi-Fi (including `SameSite=Lax` refresh cookies). In production, `CORS_ORIGINS` remains a strict explicit allowlist with no dev or LAN defaults.
 
 Optional Redis for the full real-time setup:
 
@@ -384,7 +390,7 @@ npm run verify:redis        # starts two API instances against real Redis and ch
 
 - API tests use a separate database whose name must end in `_test`, so development data is never touched.
 - Coverage includes authentication and refresh-token replay, concurrent refresh, RBAC and ownership, the order state machine, concurrent assignment, Socket.IO authorization and broadcasting, rate limiting, caching and notifications.
-- Current results: **50 API tests** and **9 frontend tests** passing.
+- Current results: **128 API tests** and **79 frontend tests** passing.
 
 ---
 

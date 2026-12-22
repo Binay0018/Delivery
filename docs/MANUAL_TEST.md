@@ -1,12 +1,26 @@
 # BhejoDost Manual Test Checklist
 
 ## Prerequisites
-- Backend API running at `http://localhost:4000/api/v1`
-- Customer app at `http://localhost:5173`
-- Driver app at `http://localhost:5174`
-- Admin UI at `http://localhost:5175`
-- MongoDB (`bhejodost_test` database)
-- Redis (optional for local; required for full feature set)
+- Local dev (`npm run dev:all -- --seed`):
+  - Backend API at `http://localhost:5002/api/v1` (Docker Compose uses `http://localhost:4000/api/v1`)
+  - Customer app at `http://localhost:5173`
+  - Driver app at `http://localhost:5174`
+  - Admin UI at `http://localhost:5175`
+- MongoDB running locally on `127.0.0.1:27017` (`bhejodost` for dev; tests use `bhejodost_test`)
+- Redis (optional for local; required for full multi-instance feature set)
+- Note: opening any Vite `Network:` LAN IP URL works in development (dev CORS allows RFC-1918 origins on `5173`/`5174`/`5175` and the frontend dev config rewrites loopback `VITE_API_URL`/`VITE_SOCKET_URL` host to match `window.location.hostname`). In production, `CORS_ORIGINS` stays strictly explicit.
+- Note: service workers are registered **only** in production builds. In development, all three apps actively unregister any stale service worker and clear caches on load.
+
+### Automated checks
+```powershell
+npm run smoke     # API + Socket.IO lifecycle smoke test against live stack
+npm run test:e2e  # Real Chromium E2E test (customer, driver, admin contexts + screenshots)
+```
+
+### Simulator modes
+- **Manual (default)**: `npm run dev:all -- --seed` keeps demo drivers online without auto-accepting offers so you can test clicking in the driver app.
+- **Auto-accept**: `npm run dev:all -- --seed --auto-accept` (or `npm run simulate:drivers -- --auto-accept`) accepts offers after 3 seconds and completes pickup/delivery using the logged OTP-less admin override for OTP-gated steps.
+- Expired access tokens refresh automatically in both modes.
 
 ---
 
